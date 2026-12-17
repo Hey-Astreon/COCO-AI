@@ -261,6 +261,8 @@ ipcMain.on('set-clickthrough', (event, enabled) => {
 //  IPC HANDLERS — API Keys
 // ═══════════════════════════════════════════════════════════════════
 
+ipcMain.handle('get-app-version', () => app.getVersion());
+
 ipcMain.handle('get-api-keys', () => {
   return {
     cerebras: process.env.CEREBRAS_API_KEY || '',

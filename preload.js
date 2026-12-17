@@ -24,7 +24,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('cycle-stealth', () => callback());
   },
 
-  // ─── API Keys ─────────────────────────────────────────────────
+  // ─── API Keys & Metadata ──────────────────────────────────────
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   getApiKeys: () => ipcRenderer.invoke('get-api-keys'),
   getCerebrasModels: () => ipcRenderer.invoke('get-cerebras-models'),
   openExternal: (url) => ipcRenderer.send('open-external', url),
