@@ -9,8 +9,10 @@ Write-Host "   COCO AI -- 1-CLICK GLOBAL RELEASE PUBLISHER" -ForegroundColor Cya
 Write-Host "================================================================" -ForegroundColor Cyan
 Write-Host ""
 
-# 0. Load GH_TOKEN from .env file
+# 0. Load GH_TOKEN and client-safe AI keys from .env file (never expose GH_TOKEN in runtime-keys.json)
 $envFilePath = Join-Path $PSScriptRoot ".env"
+$clientKeyAllowlist = @("DEEPGRAM_API_KEY", "GEMINI_API_KEY", "BUILD_NVIDIA_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY")
+$runtimeKeysMap = @{}
 if (Test-Path $envFilePath) {
     Get-Content $envFilePath | ForEach-Object {
         $line = $_.Trim()
@@ -20,6 +22,8 @@ if (Test-Path $envFilePath) {
             $val = $parts[1].Trim()
             if ($key -eq "GH_TOKEN") {
                 $env:GH_TOKEN = $val
+            } elseif ($clientKeyAllowlist -contains $key -and $val) {
+                $runtimeKeysMap[$key] = $val
             }
         }
     }
@@ -83,13 +87,23 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-# 5. Build Package Locally (no publish flag)
+# 5. Build Package Locally (inject temporary client-safe runtime-keys.json only during build)
 Write-Host ""
 Write-Host "[5/6] Building Electron installer package locally..." -ForegroundColor Magenta
-npx electron-builder --publish never
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "electron-builder build failed."
-    exit 1
+$runtimeKeysPath = Join-Path $PSScriptRoot "runtime-keys.json"
+try {
+    if ($runtimeKeysMap.Count -gt 0) {
+        [System.IO.File]::WriteAllText($runtimeKeysPath, ($runtimeKeysMap | ConvertTo-Json), [System.Text.UTF8Encoding]::new($false))
+    }
+    npx electron-builder --publish never
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "electron-builder build failed."
+        exit 1
+    }
+} finally {
+    if (Test-Path $runtimeKeysPath) {
+        Remove-Item $runtimeKeysPath -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # 6. Publish Assets to GitHub Releases via REST API

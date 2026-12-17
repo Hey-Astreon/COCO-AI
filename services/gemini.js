@@ -95,16 +95,28 @@ const GeminiService = {
             break; // try next model in MODEL_CHAIN
           }
 
-          // ── Success: Stream Chunks ──
+          // ── Success: Stream Chunks with 12s rolling idle watchdog ──
           const reader = response.body.getReader();
           const decoder = new TextDecoder();
           let buffer = '';
           let fullText = '';
           let streamStarted = false;
+          const STREAM_IDLE_MS = 12000;
+
+          const readWithIdleTimeout = () => {
+            let idleTimer;
+            const timeoutPromise = new Promise((_, reject) => {
+              idleTimer = setTimeout(() => {
+                try { reader.cancel(); } catch (_) {}
+                reject(new Error(`Gemini ${model} stream idle timeout (>12s without chunks)`));
+              }, STREAM_IDLE_MS);
+            });
+            return Promise.race([reader.read(), timeoutPromise]).finally(() => clearTimeout(idleTimer));
+          };
 
           try {
             while (true) {
-              const { done, value } = await reader.read();
+              const { done, value } = await readWithIdleTimeout();
               if (done) break;
               buffer += decoder.decode(value, { stream: true });
 

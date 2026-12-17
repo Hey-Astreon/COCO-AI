@@ -156,11 +156,10 @@ async function initElectronBridge() {
         banner.style.cssText = 'border: 1px solid #2ed573; background: rgba(46,213,115,0.08);';
         banner.innerHTML = `
           <div class="qa-answer" style="padding: 10px 14px;">
-            <div class="qa-a-text" style="display: flex; align-items: center; justify-content: space-between;">
-              <span>🆕 <strong>Coco AI v${version}</strong> is ready to install!</span>
-              <button class="qa-action-btn" onclick="window.electronAPI.installUpdateNow()" 
-                style="background: #2ed573; color: #000; font-weight: 600; padding: 4px 12px; border-radius: 6px;">
-                Restart & Update
+            <div class="qa-a-text" style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+              <span>🆕 <strong>Coco AI v${escHtml(String(version))}</strong> is ready to install!</span>
+              <button class="btn-restart-update" onclick="triggerRestartAndUpdate(this)">
+                Restart &amp; Update
               </button>
             </div>
           </div>
@@ -247,17 +246,24 @@ function initDeepgram() {
         updateStatus('listening', 'Listening');
         els.micBtn.classList.add('active');
         state.micActive = true;
-        // Resume wave animation
-        document.querySelectorAll('.wave-bar').forEach(b => b.style.animationPlayState = 'running');
+        if ($('waveformBar')) $('waveformBar').classList.add('listening');
+        document.querySelectorAll('#waveformBar .wave-bar').forEach(b => b.style.animationPlayState = 'running');
         break;
       case 'paused':
         updateStatus('paused', 'Paused');
         els.micBtn.classList.remove('active');
         state.micActive = false;
-        document.querySelectorAll('.wave-bar').forEach(b => b.style.animationPlayState = 'paused');
+        if ($('waveformBar')) $('waveformBar').classList.remove('listening');
+        document.querySelectorAll('#waveformBar .wave-bar').forEach(b => b.style.animationPlayState = 'paused');
+        updateAudioLevelMeter(0);
         break;
       case 'error':
         updateStatus('error', 'Error');
+        els.micBtn.classList.remove('active');
+        state.micActive = false;
+        if ($('waveformBar')) $('waveformBar').classList.remove('listening');
+        document.querySelectorAll('#waveformBar .wave-bar').forEach(b => b.style.animationPlayState = 'paused');
+        updateAudioLevelMeter(0);
         break;
     }
   };
@@ -321,6 +327,25 @@ function updateStatus(type, text) {
   }
 }
 
+function triggerRestartAndUpdate(btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add('updating');
+    btn.innerHTML = '<span class="btn-restart-spinner"></span> Restarting...';
+  }
+  showToast('🔄 Installing update & restarting Coco AI...', 'success');
+  setTimeout(() => {
+    window.electronAPI?.installUpdateNow?.();
+  }, 180);
+  setTimeout(() => {
+    if (btn && btn.disabled) {
+      btn.disabled = false;
+      btn.classList.remove('updating');
+      btn.textContent = 'Restart & Update';
+    }
+  }, 8000);
+}
+
 // ─── Live Audio Level Visualizer Meter ─────────────────────────
 // Uses cached refs (els.waveBar1/2/3) — avoids DOM lookup 60x/sec
 function updateAudioLevelMeter(level) {
@@ -331,7 +356,7 @@ function updateAudioLevelMeter(level) {
 
   if (!container || !bar1 || !bar2 || !bar3) return;
 
-  if (level > 3) {
+  if (state.micActive && level > 3) {
     container.classList.add('active');
     const h1 = Math.max(3, Math.min(12, Math.round(level * 0.12)));
     const h2 = Math.max(3, Math.min(14, Math.round(level * 0.16)));
@@ -355,7 +380,7 @@ function exportSessionMarkdown() {
 
   let md = `# ✨ CocoAI — Interview Session Log\n\n`;
   md += `**Date:** ${dateStr} at ${timeStr}\n`;
-  md += `**AI Model Used:** ${state.currentModel || 'llama-3.3-70b'}\n`;
+  md += `**AI Model Used:** ${state.currentModel || 'gpt-oss-120b'}\n`;
   md += `**Resume Context Active:** ${state.resume ? 'Yes (Parsed)' : 'No'}\n\n`;
   md += `---\n\n`;
 
@@ -568,17 +593,19 @@ function initHotkeys() {
     const shift = e.shiftKey;
     const key = e.key.toLowerCase();
 
-    if (ctrl && shift && key === 'h') {
-      e.preventDefault();
-      toggleVisibility();
-    }
-    if (ctrl && shift && key === 'a') {
-      e.preventDefault();
-      analyzeScreen();
-    }
-    if (ctrl && shift && key === 'g') {
-      e.preventDefault();
-      cycleStealthMode();
+    if (!window.electronAPI) {
+      if (ctrl && shift && key === 'h') {
+        e.preventDefault();
+        toggleVisibility();
+      }
+      if (ctrl && shift && key === 'a') {
+        e.preventDefault();
+        analyzeScreen();
+      }
+      if (ctrl && shift && key === 'g') {
+        e.preventDefault();
+        cycleStealthMode();
+      }
     }
     if (key === 'escape') {
       const settingsDrawer = $('settingsDrawer');
@@ -884,7 +911,7 @@ async function addQACard(question) {
   } else {
     // Demo mode (no API keys at all or not in Electron)
     if (window.electronAPI) {
-      showToast('⚠️ No AI key set — running Demo Mode. Add Groq or Gemini key in Settings (⚙).', 'warning');
+      showToast('⚠️ Demo Mode active — AI service keys are not configured.', 'warning');
     }
     const answerEl = $(`answer-${requestId}`);
     answerEl.innerHTML = '<span class="cursor-blink"></span>';
@@ -1485,7 +1512,9 @@ function endSession() {
       els.micBtn.classList.remove('active');
       state.micActive = false;
     }
-    document.querySelectorAll('.wave-bar').forEach(b => b.style.animationPlayState = 'paused');
+    if ($('waveformBar')) $('waveformBar').classList.remove('listening');
+    document.querySelectorAll('#waveformBar .wave-bar').forEach(b => b.style.animationPlayState = 'paused');
+    updateAudioLevelMeter(0);
 
     showToast('Interview session ended & cleared! 🍀', 'success');
   }
@@ -1541,14 +1570,14 @@ function addTranscriptEntry(role, text) {
 
 // ─── Toast ─────────────────────────────────────────────────────
 let toastTimer = null;
-function showToast(message, type = '') {
+function showToast(message, type = '', duration = 2500) {
   const t = els.toast;
   t.textContent = message;
   t.className = `toast ${type}`;
   clearTimeout(toastTimer);
   requestAnimationFrame(() => {
     t.classList.add('show');
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2500);
+    toastTimer = setTimeout(() => t.classList.remove('show'), duration);
   });
 }
 
@@ -1654,11 +1683,6 @@ function loadSettings() {
     state.audioMode = localStorage.getItem('cocoai_audio_mode') || 'interviewer';
     
     // Set UI input values
-    if ($('settingGroqKey')) $('settingGroqKey').value = state.apiKeys.groq || '';
-    $('settingCerebrasKey').value = state.apiKeys.cerebras || '';
-    $('settingDeepgramKey').value = state.apiKeys.deepgram || '';
-    $('settingGeminiKey').value = state.apiKeys.gemini || '';
-    if ($('settingNvidiaKey')) $('settingNvidiaKey').value = state.apiKeys.nvidia || '';
     $('settingResume').value = state.resume;
     $('settingJd').value = state.jobDescription;
     // Sync custom dropdowns
@@ -1676,31 +1700,14 @@ function loadSettings() {
 function saveSettings() {
   try {
     const prevAudioMode = state.audioMode;
-    const prevDeepgramKey = state.apiKeys.deepgram;
-    const keys = {
-      groq: ($('settingGroqKey')?.value || '').trim(),
-      cerebras: $('settingCerebrasKey').value.trim(),
-      deepgram: $('settingDeepgramKey').value.trim(),
-      gemini: $('settingGeminiKey').value.trim(),
-      nvidia: ($('settingNvidiaKey')?.value || '').trim(),
-    };
-    
     const resume = $('settingResume').value.trim();
     const jd = $('settingJd').value.trim();
     const audioMode = $('settingAudioMode').value;
     
-    localStorage.setItem('cocoai_api_keys', JSON.stringify(keys));
     localStorage.setItem('cocoai_resume', resume);
     localStorage.setItem('cocoai_jd', jd);
     localStorage.setItem('cocoai_audio_mode', audioMode);
     
-    state.apiKeys = {
-      cerebras: keys.cerebras,
-      deepgram: keys.deepgram,
-      gemini: keys.gemini,
-      nvidia: keys.nvidia,
-      groq: keys.groq,
-    };
     state.resume = resume;
     state.jobDescription = jd;
     state.audioMode = audioMode;
@@ -1708,14 +1715,12 @@ function saveSettings() {
     showToast('⚙ Configuration saved successfully!', 'success');
     toggleSettings();
     
-    // Sync Deepgram context, key changes, and live audioMode switches mid-session
-    if (keys.deepgram) {
+    // Sync Deepgram context and live audioMode switches mid-session
+    if (state.apiKeys.deepgram) {
       const wasActive = state.micActive;
-      const keyChanged = prevDeepgramKey !== keys.deepgram;
       const audioModeChanged = prevAudioMode !== audioMode;
 
-      if (!state.deepgramService || keyChanged) {
-        if (state.deepgramService) state.deepgramService.stop();
+      if (!state.deepgramService) {
         initDeepgram();
         if (wasActive && state.deepgramService) {
           state.deepgramService.startMicrophone(state.audioMode);
@@ -1743,11 +1748,6 @@ function toggleSettings() {
     overlay.style.display = 'none';
   } else {
     // Populate latest values before opening
-    if ($('settingGroqKey')) $('settingGroqKey').value = state.apiKeys.groq || '';
-    $('settingCerebrasKey').value = state.apiKeys.cerebras || '';
-    $('settingDeepgramKey').value = state.apiKeys.deepgram || '';
-    $('settingGeminiKey').value = state.apiKeys.gemini || '';
-    if ($('settingNvidiaKey')) $('settingNvidiaKey').value = state.apiKeys.nvidia || '';
     $('settingResume').value = state.resume || '';
     $('settingJd').value = state.jobDescription || '';
     // Sync custom dropdowns to current state
