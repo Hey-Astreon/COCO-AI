@@ -1,6 +1,6 @@
 {
   "name": "coco-ai",
-  "version": "1.0.47",
+  "version": "1.0.48",
   "description": "Stealth assistant for technical interviews.",
   "main": "main.js",
   "scripts": {

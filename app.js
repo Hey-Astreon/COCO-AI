@@ -93,6 +93,14 @@ async function initElectronBridge() {
       console.error('Failed to get API keys:', e);
     }
 
+    if (window.electronAPI.getAppVersion) {
+      try {
+        const ver = await window.electronAPI.getAppVersion();
+        const badge = $('appVersionBadge');
+        if (badge && ver) badge.textContent = `CocoAI v${ver} (Windows)`;
+      } catch (_) {}
+    }
+
     // Listen for AI streaming events
     window.electronAPI.onAIChunk((data) => {
       handleAIChunk(data);
@@ -875,6 +883,9 @@ async function addQACard(question) {
     );
   } else {
     // Demo mode (no API keys at all or not in Electron)
+    if (window.electronAPI) {
+      showToast('⚠️ No AI key set — running Demo Mode. Add Groq or Gemini key in Settings (⚙).', 'warning');
+    }
     const answerEl = $(`answer-${requestId}`);
     answerEl.innerHTML = '<span class="cursor-blink"></span>';
     const demoAnswer = generateDemoAnswer(question);
