@@ -33,9 +33,11 @@ class DeepgramService {
     this.isListening = false;
     this.onTranscript = null;     // callback(text, isFinal, speaker)
     this.onError = null;          // callback(error)
+    this.onWarning = null;        // callback(message)
     this.onStatusChange = null;   // callback(status) — 'connecting'|'listening'|'paused'|'error'
     this.onUtteranceEnd = null;   // callback(fullUtterance) — fires when speaker fully stops
     this.onAudioLevel = null;     // callback(level 0-100) — real-time audio volume level
+    this._manualStop = false;
     this.reconnectAttempts = 0;
     this.maxReconnects = 5;       // increased from 3 → 5 for more resilience
     this.micStreamTracks = null;
@@ -72,6 +74,7 @@ class DeepgramService {
    */
   async startMicrophone(audioMode = 'interviewer') {
     try {
+      this._manualStop = false;
       this._setStatus('connecting');
       let finalStream = null;
 
@@ -140,6 +143,9 @@ class DeepgramService {
         // Fallback to standard microphone if system loopback is unsupported or denied
         if (!finalStream) {
           console.log('[Audio] Falling back to standard Microphone audio capture');
+          if (this.onWarning) {
+            this.onWarning('System audio loopback unavailable — using microphone fallback.');
+          }
           const micStream = await navigator.mediaDevices.getUserMedia({
             audio: highQualityMicConstraints
           });
@@ -207,6 +213,7 @@ class DeepgramService {
       }
 
       this.mediaStream = finalStream;
+      this._attachTrackEndedHandlers();
       this._startAudioLevelAnalyzer();
       this._connectWebSocket();
 
@@ -335,8 +342,23 @@ class DeepgramService {
       }
     }
 
-    // Append all static & dynamic keywords to query params
-    finalKeywords.forEach(keyword => params.append('keywords', keyword));
+    // Append static & dynamic keywords within a strict URL budget (prevents 414 URI Too Long)
+    const MAX_KEYWORDS = 65;
+    const MAX_URL_LEN = 1850;
+    let addedKeywords = 0;
+    for (const keyword of finalKeywords) {
+      if (addedKeywords >= MAX_KEYWORDS) break;
+      params.append('keywords', keyword);
+      const candidateUrl = `wss://api.deepgram.com/v1/listen?${params.toString()}`;
+      if (candidateUrl.length > MAX_URL_LEN) {
+        // Remove the last appended keyword to stay safely under URI limit
+        const allKw = params.getAll('keywords');
+        params.delete('keywords');
+        allKw.slice(0, -1).forEach(k => params.append('keywords', k));
+        break;
+      }
+      addedKeywords++;
+    }
 
     const wsUrl = `wss://api.deepgram.com/v1/listen?${params.toString()}`;
 
@@ -452,6 +474,12 @@ class DeepgramService {
         if (event.data.size > 0 && this.ws?.readyState === WebSocket.OPEN) {
           this.ws.send(event.data);
         }
+      };
+
+      this.mediaRecorder.onerror = (event) => {
+        const recErr = event?.error || new Error('Audio recorder encountered an unexpected error');
+        console.error('[Deepgram] MediaRecorder error:', recErr);
+        if (this.onError) this.onError(recErr);
       };
 
       // FIX #5: 100ms chunk interval for sub-phoneme boundary accuracy
@@ -653,7 +681,27 @@ class DeepgramService {
     }
   }
 
+  _attachTrackEndedHandlers() {
+    const tracks = [
+      ...(this.micStreamTracks || []),
+      ...(this.systemStreamTracks || []),
+    ].filter((t) => t && t.readyState === 'live' && t.kind === 'audio');
+
+    tracks.forEach((track) => {
+      track.onended = () => {
+        if (this._manualStop) return;
+        console.warn('[Audio] Active audio track ended unexpectedly:', track.label || track.kind);
+        this.stop();
+        this._setStatus('error');
+        if (this.onError) {
+          this.onError(new Error('Audio source disconnected (device changed or stream ended). Click Mic to reconnect.'));
+        }
+      };
+    });
+  }
+
   stop() {
+    this._manualStop = true;
     this.isListening = false;
     this._stopKeepAlive();
     this._stopAudioLevelAnalyzer();

@@ -89,15 +89,31 @@ function streamCompletion(apiKey, question, options = {}) {
     onChunk = () => {},
     onDone = () => {},
     onError = () => {},
-    attempt = 0,
     maxRetries = 3,
   } = options;
 
-  let isAborted = false;
-  let activeReq = null;
+  const control = {
+    aborted: false,
+    settled: false,
+    req: null,
+    retryTimer: null,
+  };
+
+  const finishDone = (text) => {
+    if (control.aborted || control.settled) return;
+    control.settled = true;
+    clearTimeout(control.retryTimer);
+    onDone(text);
+  };
+
+  const finishError = (err) => {
+    if (control.aborted || control.settled) return;
+    control.settled = true;
+    clearTimeout(control.retryTimer);
+    onError(err);
+  };
 
   const systemPrompt = buildSystemPrompt(context);
-
   const payload = JSON.stringify({
     model: model,
     messages: [
@@ -110,105 +126,114 @@ function streamCompletion(apiKey, question, options = {}) {
     top_p: 0.9,
   });
 
-  activeReq = https.request({
-    hostname: CEREBRAS_BASE,
-    path: '/v1/chat/completions',
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-      'Accept': 'text/event-stream',
-    },
-  }, (res) => {
-    // ── Handle 429 Rate Limit & 402 Payment Required — Instant Failover to Groq LPUs ──
-    if (res.statusCode === 429 || res.statusCode === 402) {
-      if (!isAborted) {
+  function runAttempt(attempt) {
+    if (control.aborted || control.settled) return;
+
+    const req = https.request({
+      hostname: CEREBRAS_BASE,
+      path: '/v1/chat/completions',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+        'Accept': 'text/event-stream',
+      },
+    }, (res) => {
+      // ── Handle 429 Rate Limit & 402 Payment Required — Instant Failover to Groq LPUs ──
+      if (res.statusCode === 429 || res.statusCode === 402) {
+        res.resume();
         const reason = res.statusCode === 402 ? 'Cerebras quota exhausted (402)' : `Cerebras 429 Rate Limit Exceeded on ${model}`;
         console.warn(`⚡ ${reason} — instant failover to Groq LPUs...`);
-        onError(new Error(reason));
+        finishError(new Error(reason));
+        return;
       }
-      return;
-    }
 
-    if (res.statusCode !== 200) {
-      let errorBody = '';
-      res.on('data', (chunk) => { errorBody += chunk.toString(); });
-      res.on('end', () => {
-        if (!isAborted) {
-          onError(new Error(`Cerebras API error ${res.statusCode}: ${errorBody}`));
-        }
-      });
-      res.on('error', (err) => {
-        if (!isAborted) onError(err);
-      });
-      return;
-    }
+      if (res.statusCode !== 200) {
+        let errorBody = '';
+        res.on('data', (chunk) => { errorBody += chunk.toString(); });
+        res.on('end', () => {
+          finishError(new Error(`Cerebras API error ${res.statusCode}: ${errorBody}`));
+        });
+        res.on('error', (err) => {
+          finishError(err);
+        });
+        return;
+      }
 
-    let buffer = '';
-    let fullText = '';
+      let buffer = '';
+      let fullText = '';
 
-    res.on('data', (chunk) => {
-      if (isAborted) return;
-      buffer += chunk.toString();
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
+      res.on('data', (chunk) => {
+        if (control.aborted || control.settled) return;
+        buffer += chunk.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
 
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || !trimmed.startsWith('data: ')) continue;
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith('data: ')) continue;
 
-        const data = trimmed.slice(6);
-        if (data === '[DONE]') {
-          if (!isAborted) onDone(fullText);
-          return;
-        }
-
-        try {
-          const parsed = JSON.parse(data);
-          const delta = parsed.choices?.[0]?.delta?.content;
-          if (delta && !isAborted) {
-            fullText += delta;
-            onChunk(delta, fullText);
+          const data = trimmed.slice(6);
+          if (data === '[DONE]') {
+            if (fullText) {
+              finishDone(fullText);
+            } else {
+              finishError(new Error('Cerebras stream ended with empty response'));
+            }
+            return;
           }
-        } catch (e) {}
-      }
-    });
 
-    res.on('end', () => {
-      if (!isAborted && fullText) {
-        onDone(fullText);
-      }
-    });
-
-    res.on('error', (err) => {
-      if (!isAborted) onError(err);
-    });
-  });
-
-  activeReq.on('error', (err) => {
-    if (attempt < maxRetries && !isAborted) {
-      const delay = 600 * Math.pow(2, attempt);
-      setTimeout(() => {
-        if (!isAborted) {
-          streamCompletion(apiKey, question, {
-            ...options,
-            attempt: attempt + 1
-          });
+          try {
+            const parsed = JSON.parse(data);
+            const delta = parsed.choices?.[0]?.delta?.content;
+            if (delta && !control.aborted && !control.settled) {
+              fullText += delta;
+              onChunk(delta, fullText);
+            }
+          } catch (e) {}
         }
-      }, delay);
-      return;
-    }
-    if (!isAborted) onError(err);
-  });
+      });
 
-  activeReq.write(payload);
-  activeReq.end();
+      res.on('end', () => {
+        if (control.aborted || control.settled) return;
+        if (fullText) {
+          finishDone(fullText);
+        } else {
+          finishError(new Error('Cerebras stream ended unexpectedly with empty response'));
+        }
+      });
+
+      res.on('error', (err) => {
+        finishError(err);
+      });
+    });
+
+    control.req = req;
+
+    req.on('error', (err) => {
+      if (control.aborted || control.settled) return;
+      if (attempt < maxRetries) {
+        const delay = 600 * Math.pow(2, attempt);
+        control.retryTimer = setTimeout(() => {
+          runAttempt(attempt + 1);
+        }, delay);
+        return;
+      }
+      finishError(err);
+    });
+
+    req.write(payload);
+    req.end();
+  }
+
+  runAttempt(0);
 
   return {
     abort: () => {
-      isAborted = true;
-      if (activeReq) {
-        try { activeReq.destroy(); } catch (e) {}
+      control.aborted = true;
+      clearTimeout(control.retryTimer);
+      if (control.req) {
+        try { control.req.destroy(); } catch (e) {}
       }
     }
   };

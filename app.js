@@ -110,8 +110,8 @@ async function initElectronBridge() {
     }
     if (window.electronAPI.onAIFallback) {
       window.electronAPI.onAIFallback((data) => {
-        // Subtle toast — doesn't interrupt the answer, just informs
-        showToast('⚡ Switched to Groq fallback engine', 'warning', 2500);
+        const label = data?.engine === 'gemini' ? 'Gemini' : 'Groq';
+        showToast(`⚡ Switched to ${label} fallback engine`, 'warning');
         console.warn('[AI] Fallback engine active:', data);
       });
     }
@@ -252,6 +252,10 @@ function initDeepgram() {
         updateStatus('error', 'Error');
         break;
     }
+  };
+
+  state.deepgramService.onWarning = (msg) => {
+    showToast('⚠️ ' + msg, 'warning');
   };
 
   // Handle errors
@@ -412,18 +416,18 @@ async function initModelSelector() {
     'glm-4.7',
     'glm-4-7',
     'zai-glm-4.7',
+    'gemma-4-31b',
   ];
 
-  // Preferred default: best coding/reasoning model on Cerebras in 2026
+  // Preferred default: best active coding/reasoning model
   const PREFERRED_DEFAULT = 'gpt-oss-120b';
 
   if (window.electronAPI) {
     try {
       let models = await window.electronAPI.getCerebrasModels();
       
-      // Ensure core models are always present so the user can select them
-      // (our Groq fallback engine will handle them if Cerebras doesn't host them for this key)
-      const CORE_MODELS = ['llama-3.3-70b', 'llama-3.1-8b', 'qwen-3-32b'];
+      // Ensure active high-speed models are always present (routed seamlessly through Groq LPUs)
+      const CORE_MODELS = ['gpt-oss-120b', 'qwen-3.8-27b', 'openai/gpt-oss-20b'];
       CORE_MODELS.forEach(coreModel => {
         if (!models.includes(coreModel)) {
           models.unshift(coreModel);
@@ -491,28 +495,36 @@ async function initModelSelector() {
 
 // ─── Opacity Slider ────────────────────────────────────────────
 function initOpacitySlider() {
-  const slider = els.opacitySlider;
+  const toolbarSlider = els.opacitySlider;
+  const settingsSlider = $('settingOpacitySlider');
+  const settingsValue = $('settingOpacityValue');
+  const sliders = [toolbarSlider, settingsSlider].filter(Boolean);
+  if (sliders.length === 0) return;
 
-  const updateSlider = () => {
-    const val = slider.value;
-    els.opacityValue.textContent = val + '%';
+  const updateSlider = (val) => {
+    const pct = String(val);
+    if (els.opacityValue) els.opacityValue.textContent = pct + '%';
+    if (settingsValue) settingsValue.textContent = pct + '%';
 
-    slider.style.setProperty('--value', val + '%');
-    slider.style.background = `linear-gradient(to right,
-      var(--accent-primary) 0%,
-      var(--accent-primary) ${val}%,
-      rgba(255,255,255,0.15) ${val}%
-    )`;
+    sliders.forEach((s) => {
+      s.value = pct;
+      s.style.setProperty('--value', pct + '%');
+      s.style.background = `linear-gradient(to right,
+        var(--accent-primary) 0%,
+        var(--accent-primary) ${pct}%,
+        rgba(255,255,255,0.15) ${pct}%
+      )`;
+    });
 
     if (window.electronAPI) {
-      window.electronAPI.setOpacity(val / 100);
+      window.electronAPI.setOpacity(Number(pct) / 100);
     } else {
-      document.body.style.opacity = (val / 100).toFixed(2);
+      document.body.style.opacity = (Number(pct) / 100).toFixed(2);
     }
   };
 
-  slider.addEventListener('input', updateSlider);
-  updateSlider();
+  sliders.forEach((s) => s.addEventListener('input', (e) => updateSlider(e.target.value)));
+  updateSlider(toolbarSlider ? toolbarSlider.value : 85);
 }
 
 // ─── Auto-scroll ────────────────────────────────────────────────
@@ -560,11 +572,16 @@ function initHotkeys() {
       e.preventDefault();
       cycleStealthMode();
     }
-    if (key === 'enter' && document.activeElement === els.askInput) {
-      submitQuestion();
-    }
     if (key === 'escape') {
-      els.askInput.focus();
+      const settingsDrawer = $('settingsDrawer');
+      const profileDrawer = $('profileDrawer');
+      if (settingsDrawer && settingsDrawer.classList.contains('open')) {
+        toggleSettings();
+      } else if (profileDrawer && profileDrawer.classList.contains('open')) {
+        toggleProfileDrawer();
+      } else if (els.askInput) {
+        els.askInput.focus();
+      }
     }
   });
 }
@@ -818,7 +835,7 @@ async function addQACard(question) {
         <div class="thinking-dots">
           <span></span><span></span><span></span>
         </div>
-        <span class="thinking-text">Connecting to Cerebras AI...</span>
+        <span class="thinking-text">Connecting to CocoAI...</span>
       </div>
     </div>
     <div class="qa-footer">
@@ -839,8 +856,8 @@ async function addQACard(question) {
     fullText: '',
   });
 
-  // Send to AI via main process IPC (Cerebras primary → Groq fallback handled in main.js)
-  if (window.electronAPI && (state.apiKeys.cerebras || state.apiKeys.groq)) {
+  // Send to AI via main process IPC (Cerebras → Groq → Gemini fallback handled in main.js)
+  if (window.electronAPI && (state.apiKeys.cerebras || state.apiKeys.groq || state.apiKeys.gemini)) {
     window.electronAPI.streamAI(
       question,
       state.currentModel,
@@ -849,7 +866,12 @@ async function addQACard(question) {
         resume: state.resume,
         jobDescription: state.jobDescription
       },
-      requestId
+      requestId,
+      {
+        cerebras: state.apiKeys.cerebras || '',
+        groq: state.apiKeys.groq || '',
+        gemini: state.apiKeys.gemini || '',
+      }
     );
   } else {
     // Demo mode (no API keys at all or not in Electron)
@@ -983,9 +1005,9 @@ function formatAnswer(text) {
   html = html.replace(/(<li class="ul-item">.*?<\/li>\n?)+/gs, m => '<ul>' + m + '</ul>');
   html = html.replace(/(<li class="ol-item">.*?<\/li>\n?)+/gs, m => '<ol>' + m + '</ol>');
   
-  // 2b. Smart sentence boundary & jammed text separator safety net:
-  // Fix cases where AI stream outputs concatenated words like "answeringProviding" -> "answering<br><br>Providing"
-  html = html.replace(/([a-z0-9\?\.\)])([A-Z][a-z]+)/g, '$1<br><br>$2');
+  // 2b. Sentence boundary separator safety net:
+  // Only split after punctuation (., ?, !, )) so camelCase terms like JavaScript/useState/PostgreSQL stay intact
+  html = html.replace(/([\.\?\!\)])([A-Z][a-z]+)/g, '$1<br><br>$2');
 
   // Fix strong tags jammed directly against following text
   html = html.replace(/<\/strong>([A-Za-z0-9])/g, '</strong><br><br>$1');
@@ -1264,8 +1286,12 @@ RULES: No preambles. No filler. Line 1 bolded answer for MCQs. Code block Line 1
           onChunk,
           onStatus
         );
-        answerEl.innerHTML = formatAnswer(analysis || fullText);
-        state.lastAnswer = analysis || fullText;
+        const finalAns = (analysis || fullText || '').trim();
+        if (!finalAns) {
+          throw new Error('Gemini returned an empty response — switching to NVIDIA Vision.');
+        }
+        answerEl.innerHTML = formatAnswer(finalAns);
+        state.lastAnswer = finalAns;
         // ── Clear buffer after successful solve ──
         // Next Ctrl+Shift+A press starts fresh for a new problem
         state.screenshotBuffer = [];
@@ -1299,8 +1325,12 @@ RULES: No preambles. No filler. Line 1 bolded answer for MCQs. Code block Line 1
       onChunk,
       onStatus
     );
-    answerEl.innerHTML = formatAnswer(analysis || fullText);
-    state.lastAnswer = analysis || fullText;
+    const finalNvAns = (analysis || fullText || '').trim();
+    if (!finalNvAns) {
+      throw new Error('Both Gemini Vision and NVIDIA Vision returned empty responses.');
+    }
+    answerEl.innerHTML = formatAnswer(finalNvAns);
+    state.lastAnswer = finalNvAns;
     // ── Clear buffer after successful NVIDIA solve ──
     state.screenshotBuffer = [];
     state.lastScreenshotCardId = null;
@@ -1351,15 +1381,10 @@ function copyCodeBlock(btn) {
 function copyAnswer(btn) {
   const card = btn.closest('.qa-card');
   if (!card) return;
-  const codeBlock = card.querySelector('.code-block code');
-  let text = '';
-  if (codeBlock) {
-    text = codeBlock.innerText || codeBlock.textContent;
-  } else {
-    text = card.querySelector('.qa-a-text')?.textContent || '';
-  }
+  const answerEl = card.querySelector('.qa-a-text');
+  const text = answerEl ? (answerEl.innerText || answerEl.textContent || '') : '';
   navigator.clipboard.writeText(text).then(() => {
-    showToast(codeBlock ? '📋 Code copied!' : '📋 Answer copied!', 'success');
+    showToast('📋 Answer copied!', 'success');
     const orig = btn.textContent;
     btn.textContent = '✓ Copied';
     setTimeout(() => btn.textContent = orig, 2000);
@@ -1403,6 +1428,19 @@ function clearAnswers() {
 
 function endSession() {
   if (confirm('End this interview session? All data will be cleared.')) {
+    // Abort any running AI stream
+    if (window.electronAPI && window.electronAPI.abortAI) {
+      window.electronAPI.abortAI();
+    }
+    activeCards.clear();
+
+    // Exit replay mode if active
+    state.replayMode = false;
+    state.savedStateBeforeReplay = null;
+    const replayBanner = $('replayBanner');
+    if (replayBanner) replayBanner.style.display = 'none';
+    document.body.classList.remove('replay-active');
+
     // Stop audio
     if (state.deepgramService) {
       state.deepgramService.stop();
@@ -1563,11 +1601,12 @@ function syncCustomSelect(wrapperId, value) {
   // Sync the custom dropdown label to match a programmatically set value
   const wrapper = $(wrapperId);
   if (!wrapper) return;
-  const option = wrapper.querySelector(`.custom-option[data-value="${value}"]`);
+  const options = Array.from(wrapper.querySelectorAll('.custom-option'));
+  const option = options.find((el) => el.dataset.value === value);
   if (option) {
     const labelEl = wrapper.querySelector('.custom-select-value');
     if (labelEl) labelEl.textContent = option.textContent;
-    wrapper.querySelectorAll('.custom-option').forEach(el => el.classList.remove('selected'));
+    options.forEach(el => el.classList.remove('selected'));
     option.classList.add('selected');
     const input = wrapper.querySelector('input[type="hidden"]');
     if (input) input.value = value;
@@ -1593,6 +1632,7 @@ function loadSettings() {
       state.apiKeys.deepgram = state.apiKeys.deepgram || parsedKeys.deepgram || '';
       state.apiKeys.gemini = state.apiKeys.gemini || parsedKeys.gemini || '';
       state.apiKeys.groq = state.apiKeys.groq || parsedKeys.groq || '';
+      state.apiKeys.nvidia = state.apiKeys.nvidia || parsedKeys.nvidia || '';
     }
     
     // Load resume & JD
@@ -1603,14 +1643,16 @@ function loadSettings() {
     state.audioMode = localStorage.getItem('cocoai_audio_mode') || 'interviewer';
     
     // Set UI input values
-    $('settingCerebrasKey').value = state.apiKeys.cerebras;
-    $('settingDeepgramKey').value = state.apiKeys.deepgram;
+    if ($('settingGroqKey')) $('settingGroqKey').value = state.apiKeys.groq || '';
+    $('settingCerebrasKey').value = state.apiKeys.cerebras || '';
+    $('settingDeepgramKey').value = state.apiKeys.deepgram || '';
     $('settingGeminiKey').value = state.apiKeys.gemini || '';
+    if ($('settingNvidiaKey')) $('settingNvidiaKey').value = state.apiKeys.nvidia || '';
     $('settingResume').value = state.resume;
     $('settingJd').value = state.jobDescription;
     // Sync custom dropdowns
     syncCustomSelect('audioModeWrapper', state.audioMode || 'interviewer');
-    syncCustomSelect('modelSelectWrapper', state.currentModel || 'llama-3.3-70b');
+    syncCustomSelect('modelSelectWrapper', state.currentModel || 'gpt-oss-120b');
     
     updateResumeDropZoneState();
     
@@ -1622,10 +1664,14 @@ function loadSettings() {
 
 function saveSettings() {
   try {
+    const prevAudioMode = state.audioMode;
+    const prevDeepgramKey = state.apiKeys.deepgram;
     const keys = {
+      groq: ($('settingGroqKey')?.value || '').trim(),
       cerebras: $('settingCerebrasKey').value.trim(),
       deepgram: $('settingDeepgramKey').value.trim(),
       gemini: $('settingGeminiKey').value.trim(),
+      nvidia: ($('settingNvidiaKey')?.value || '').trim(),
     };
     
     const resume = $('settingResume').value.trim();
@@ -1637,13 +1683,12 @@ function saveSettings() {
     localStorage.setItem('cocoai_jd', jd);
     localStorage.setItem('cocoai_audio_mode', audioMode);
     
-    // Update active state — preserve env-loaded keys (nvidia, groq) that don't have settings UI fields
     state.apiKeys = {
       cerebras: keys.cerebras,
       deepgram: keys.deepgram,
       gemini: keys.gemini,
-      nvidia: state.apiKeys.nvidia, // keep env-loaded key intact
-      groq: state.apiKeys.groq,     // keep env-loaded key intact
+      nvidia: keys.nvidia,
+      groq: keys.groq,
     };
     state.resume = resume;
     state.jobDescription = jd;
@@ -1652,12 +1697,24 @@ function saveSettings() {
     showToast('⚙ Configuration saved successfully!', 'success');
     toggleSettings();
     
-    // Re-initialize Deepgram if key changed and not already running
+    // Sync Deepgram context, key changes, and live audioMode switches mid-session
     if (keys.deepgram) {
-      if (!state.deepgramService) {
+      const wasActive = state.micActive;
+      const keyChanged = prevDeepgramKey !== keys.deepgram;
+      const audioModeChanged = prevAudioMode !== audioMode;
+
+      if (!state.deepgramService || keyChanged) {
+        if (state.deepgramService) state.deepgramService.stop();
         initDeepgram();
+        if (wasActive && state.deepgramService) {
+          state.deepgramService.startMicrophone(state.audioMode);
+        }
       } else {
         state.deepgramService.setContext(state.resume, state.jobDescription);
+        if (wasActive && audioModeChanged) {
+          state.deepgramService.stop();
+          state.deepgramService.startMicrophone(state.audioMode);
+        }
       }
     }
   } catch (e) {
@@ -1675,14 +1732,16 @@ function toggleSettings() {
     overlay.style.display = 'none';
   } else {
     // Populate latest values before opening
+    if ($('settingGroqKey')) $('settingGroqKey').value = state.apiKeys.groq || '';
     $('settingCerebrasKey').value = state.apiKeys.cerebras || '';
     $('settingDeepgramKey').value = state.apiKeys.deepgram || '';
     $('settingGeminiKey').value = state.apiKeys.gemini || '';
+    if ($('settingNvidiaKey')) $('settingNvidiaKey').value = state.apiKeys.nvidia || '';
     $('settingResume').value = state.resume || '';
     $('settingJd').value = state.jobDescription || '';
     // Sync custom dropdowns to current state
     syncCustomSelect('audioModeWrapper', state.audioMode || 'interviewer');
-    syncCustomSelect('modelSelectWrapper', state.currentModel || 'llama-3.3-70b');
+    syncCustomSelect('modelSelectWrapper', state.currentModel || 'gpt-oss-120b');
     
     updateResumeDropZoneState();
     updateDesktopAccountUI();
@@ -1806,6 +1865,34 @@ A: ${qa.answerText}
   showToast(`💾 Session exported as ${format.toUpperCase()}`, 'success');
 }
 
+function sanitizeReplayHtml(rawHtml) {
+  if (typeof rawHtml !== 'string') return '';
+  const template = document.createElement('template');
+  template.innerHTML = rawHtml;
+  const blockedTags = new Set(['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'STYLE', 'LINK', 'META', 'BASE', 'FORM']);
+  const walk = (node) => {
+    const children = Array.from(node.children || []);
+    for (const el of children) {
+      if (blockedTags.has(el.tagName)) {
+        el.remove();
+        continue;
+      }
+      for (const attr of Array.from(el.attributes)) {
+        const name = attr.name.toLowerCase();
+        const val = attr.value.trim().toLowerCase();
+        if (name.startsWith('on') && !(el.classList.contains('code-copy-btn') && name === 'onclick' && val === 'copycodeblock(this)')) {
+          el.removeAttribute(attr.name);
+        } else if ((name === 'href' || name === 'src' || name === 'xlink:href') && (val.startsWith('javascript:') || val.startsWith('data:text/html'))) {
+          el.removeAttribute(attr.name);
+        }
+      }
+      walk(el);
+    }
+  };
+  walk(template.content);
+  return template.innerHTML;
+}
+
 function handleSessionReplayUpload(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -1867,10 +1954,10 @@ function handleSessionReplayUpload(event) {
             </div>
             <div class="qa-answer">
               <div class="qa-a-label">⚡ CocoAI Replay Answer</div>
-              <div class="qa-a-text">${qa.answerHtml}</div>
+              <div class="qa-a-text">${sanitizeReplayHtml(qa.answerHtml)}</div>
             </div>
             <div class="qa-footer">
-              <span class="qa-time">${qa.timestamp}</span>
+              <span class="qa-time">${escHtml(qa.timestamp || '')}</span>
               <div class="qa-actions">
                 <button class="qa-action-btn" onclick="copyAnswer(this)">Copy</button>
               </div>
@@ -1908,7 +1995,7 @@ function handleSessionReplayUpload(event) {
                 </span>
               </div>
               <div class="transcript-text">${escHtml(t.text)}</div>
-              <div class="transcript-time">${t.time}</div>
+              <div class="transcript-time">${escHtml(t.time || '')}</div>
             </div>
           `;
           els.transcriptFeed.appendChild(entry);
@@ -2334,7 +2421,7 @@ function handleDesktopAuthAction(action) {
     } else {
       window.open(loginUrl, '_blank');
     }
-    showToast('Opening login page in browser...', 'info');
+    showToast('Opening login page... Local API keys work offline anytime.', 'info');
   }
 }
 

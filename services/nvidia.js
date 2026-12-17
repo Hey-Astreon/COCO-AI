@@ -10,11 +10,10 @@ const NvidiaService = {
 
   ENDPOINT: 'https://integrate.api.nvidia.com/v1/chat/completions',
 
-  // Model fallback chain
+  // Model fallback chain — live-verified active NVIDIA NIM vision models
   MODEL_CHAIN: [
-    'minimaxai/minimax-m3',                           // Primary: High-speed MoE vision model (Excellent accuracy & instruction following)
-    'meta/llama-3.2-11b-vision-instruct',            // Fallback 1: 11B high-speed vision model
-    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',  // Fallback 2: Omni-modal reasoning
+    'nvidia/nemotron-3.5-super-vl-120b-a12b',        // Primary: 120B Vision-Language flagship (200 OK ~860ms)
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', // Fallback: Omni-modal 30B vision (200 OK ~920ms)
   ],
 
   MAX_RETRIES: 1,
@@ -86,7 +85,7 @@ const NvidiaService = {
           });
 
           const controller = new AbortController();
-          const timeoutId = setTimeout(
+          const connectTimeoutId = setTimeout(
             () => controller.abort(),
             this.REQUEST_TIMEOUT_MS
           );
@@ -106,7 +105,7 @@ const NvidiaService = {
           try {
             response = await fetchPromise;
           } finally {
-            clearTimeout(timeoutId);
+            clearTimeout(connectTimeoutId);
           }
 
           // ── Rate Limit (429) — Bail immediately, let Gemini handle it ──
@@ -131,16 +130,29 @@ const NvidiaService = {
             throw new Error(errMsg);
           }
 
-          // ── Success: Stream SSE chunks ──
+          // ── Success: Stream SSE chunks with rolling idle watchdog ──
           const reader = response.body.getReader();
           const decoder = new TextDecoder();
           let buffer = '';
           let fullText = '';
           let streamStarted = false;
+          let notifiedReasoning = false;
+          const STREAM_IDLE_MS = 12000;
+
+          const readWithIdleTimeout = () => {
+            let idleTimer;
+            const timeoutPromise = new Promise((_, reject) => {
+              idleTimer = setTimeout(() => {
+                try { reader.cancel(); } catch (_) {}
+                reject(new Error(`NVIDIA ${model} stream idle timeout (>12s without chunks)`));
+              }, STREAM_IDLE_MS);
+            });
+            return Promise.race([reader.read(), timeoutPromise]).finally(() => clearTimeout(idleTimer));
+          };
 
           try {
             while (true) {
-              const { done, value } = await reader.read();
+              const { done, value } = await readWithIdleTimeout();
               if (done) break;
               buffer += decoder.decode(value, { stream: true });
 
@@ -154,7 +166,12 @@ const NvidiaService = {
                 if (clean.startsWith('data: ')) {
                   try {
                     const json = JSON.parse(clean.substring(6));
-                    const chunk = json.choices?.[0]?.delta?.content;
+                    const delta = json.choices?.[0]?.delta;
+                    if (delta?.reasoning_content && !streamStarted && !notifiedReasoning) {
+                      notifiedReasoning = true;
+                      if (onStatus) onStatus('🧠 NVIDIA NIM is reasoning through solution...');
+                    }
+                    const chunk = delta?.content;
                     if (chunk) {
                       streamStarted = true;
                       fullText += chunk;
@@ -178,6 +195,12 @@ const NvidiaService = {
                   if (onChunk) onChunk(chunk);
                 }
               } catch (_) {}
+            }
+
+            if (!fullText.trim()) {
+              console.warn(`⚠️ NVIDIA ${model} returned an empty response — trying next model...`);
+              lastError = new Error(`NVIDIA ${model} returned empty response`);
+              break;
             }
 
             console.log(`✨ NVIDIA analysis streaming succeeded — model: ${model}`);

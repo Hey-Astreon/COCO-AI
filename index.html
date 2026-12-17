@@ -362,10 +362,10 @@
         <h3 class="section-title">Appearance & Model</h3>
         
         <div class="form-group">
-          <label for="settingOpacity">Overlay Opacity</label>
+          <label for="settingOpacitySlider">Overlay Opacity</label>
           <div class="opacity-row">
-            <input type="range" min="35" max="100" value="85" class="slider" id="opacitySlider" />
-            <span class="control-value" id="opacityValue">85%</span>
+            <input type="range" min="35" max="100" value="85" class="slider" id="settingOpacitySlider" />
+            <span class="control-value" id="settingOpacityValue">85%</span>
           </div>
         </div>
 
@@ -393,21 +393,33 @@
         <h3 class="section-title">API Key Configuration</h3>
         
         <div class="form-group">
-          <label for="settingCerebrasKey">Cerebras API Key</label>
+          <label for="settingGroqKey">Groq API Key</label>
+          <input type="password" id="settingGroqKey" placeholder="gsk_..." class="form-input" />
+          <span class="input-tip">Primary ultra-fast LPU engine for live speech &amp; text Q&amp;A. Get one at console.groq.com.</span>
+        </div>
+
+        <div class="form-group">
+          <label for="settingCerebrasKey">Cerebras API Key (Optional)</label>
           <input type="password" id="settingCerebrasKey" placeholder="csk-..." class="form-input" />
-          <span class="input-tip">Used for ultra-fast Llama-3.3 answer streaming. Get one at cloud.cerebras.ai.</span>
+          <span class="input-tip">Optional tier-1 streaming engine (auto-fails over to Groq/Gemini if unavailable).</span>
         </div>
         
         <div class="form-group">
           <label for="settingDeepgramKey">Deepgram API Key</label>
           <input type="password" id="settingDeepgramKey" placeholder="Insert your Deepgram key" class="form-input" />
-          <span class="input-tip">Used for real-time transcriptions. Get one at console.deepgram.com.</span>
+          <span class="input-tip">Used for real-time speech transcription. Get one at console.deepgram.com.</span>
         </div>
 
         <div class="form-group">
           <label for="settingGeminiKey">Gemini API Key</label>
           <input type="password" id="settingGeminiKey" placeholder="Insert Gemini API Key" class="form-input" />
-          <span class="input-tip">Required for capturing and analyzing screens/code blocks using Gemini 2.0 Flash.</span>
+          <span class="input-tip">Primary Vision solver (Gemini 2.5 Flash) and 3rd-tier text fallback. Get one at aistudio.google.com.</span>
+        </div>
+
+        <div class="form-group">
+          <label for="settingNvidiaKey">NVIDIA NIM API Key (Optional)</label>
+          <input type="password" id="settingNvidiaKey" placeholder="nvapi-..." class="form-input" />
+          <span class="input-tip">Vision fallback using NVIDIA Nemotron VL models. Get one at build.nvidia.com.</span>
         </div>
       </div>
       
@@ -479,7 +491,7 @@
         <div style="text-align: center; padding: 16px 0 8px; font-size: 11px; color: var(--text-muted); opacity: 0.85; display: flex; flex-direction: column; align-items: center; gap: 6px;">
           <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #a29bfe; font-weight: 600; background: rgba(162, 155, 254, 0.1); padding: 4px 12px; border-radius: 12px; border: 1px solid rgba(162, 155, 254, 0.25); display: inline-flex; align-items: center; gap: 6px;">
             <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #2ed573;"></span>
-            CocoAI v1.0.38 (Windows)
+            CocoAI v1.0.46 (Windows)
           </div>
           <span>Built with 💜 by <strong>Hey-Astreon</strong> &amp; <strong>Silenttears-cloud</strong></span>
         </div>
