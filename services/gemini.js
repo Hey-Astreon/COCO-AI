@@ -5,17 +5,18 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 const GeminiService = {
-  // Model fallback chain — prioritize active high-throughput vision models (updated September 2026)
+  // Model fallback chain — live-verified active 200 OK vision models
   MODEL_CHAIN: [
-    'gemini-3.8-flash',        // Fastest, highest capacity, 200 OK vision flagship
-    'gemini-3.7-flash',        // Instant fallback vision model
-    'gemini-3.5-flash',        // Rock-solid fallback
-    'gemini-flash-latest',     // Dynamic alias fallback
+    'gemini-2.5-flash',              // Strongest multimodal accuracy (200 OK ~1.6s)
+    'gemini-3.1-flash-lite-preview', // Ultra-fast vision failover (200 OK ~1.3s)
+    'gemini-3.1-flash-lite',         // Verified vision failover (200 OK ~2.5s)
+    'gemini-flash-lite-latest',      // Latest lite alias (200 OK ~1.4s)
+    'gemini-3-flash-preview',        // Preview vision fallback (200 OK ~3.2s)
   ],
 
   MAX_RETRIES: 1,
   BASE_DELAY_MS: 200,
-  REQUEST_TIMEOUT_MS: 25000, // 25s timeout for vision processing
+  REQUEST_TIMEOUT_MS: 12000, // 12s timeout so stalled models fail over immediately
 
   async analyzeImage(apiKey, base64Images, prompt, onChunk, onStatus) {
     if (!prompt) {
@@ -118,7 +119,13 @@ const GeminiService = {
                   const dataStr = cleanLine.substring(6);
                   try {
                     const json = JSON.parse(dataStr);
-                    const chunkText = json.candidates?.[0]?.content?.parts?.[0]?.text;
+                    const parts = Array.isArray(json.candidates?.[0]?.content?.parts)
+                      ? json.candidates[0].content.parts
+                      : [];
+                    const chunkText = parts
+                      .filter(p => p && !p.thought && typeof p.text === 'string' && p.text.length > 0)
+                      .map(p => p.text)
+                      .join('');
                     if (chunkText) {
                       streamStarted = true;
                       fullText += chunkText;
@@ -137,12 +144,24 @@ const GeminiService = {
             if (buffer.trim().startsWith('data: ')) {
               try {
                 const json = JSON.parse(buffer.trim().substring(6));
-                const chunkText = json.candidates?.[0]?.content?.parts?.[0]?.text;
+                const parts = Array.isArray(json.candidates?.[0]?.content?.parts)
+                  ? json.candidates[0].content.parts
+                  : [];
+                const chunkText = parts
+                  .filter(p => p && !p.thought && typeof p.text === 'string' && p.text.length > 0)
+                  .map(p => p.text)
+                  .join('');
                 if (chunkText) {
                   fullText += chunkText;
                   if (onChunk) onChunk(chunkText);
                 }
               } catch (_) {}
+            }
+
+            if (!fullText.trim()) {
+              console.warn(`⚠️ Gemini ${model} returned an empty response — trying next model...`);
+              lastError = new Error(`Gemini ${model} returned empty response`);
+              break;
             }
 
             console.log(`✨ Gemini analysis streaming succeeded on model: ${model}`);

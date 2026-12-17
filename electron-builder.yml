@@ -7,7 +7,8 @@ directories:
   output: dist
 files:
   - "**/*"
-  - ".env"
+  - "!.env"
+  - "!*.env"
   - "!Coco ai Pics"
   - "!dist"
   - "!.git"

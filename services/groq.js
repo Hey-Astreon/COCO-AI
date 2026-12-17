@@ -77,13 +77,15 @@ For ANY personal, behavioral, or experience-based questions (e.g., "Tell me abou
   return prompt;
 }
 
+const FALLBACK_MODELS = [
+  'openai/gpt-oss-120b',
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-20b',
+];
+
 /**
  * Stream a chat completion from Groq API
- * Drop-in compatible with cerebras.streamCompletion()
- * @param {string} apiKey - Groq API key
- * @param {string} question - The interview question
- * @param {object} options - { model, context, onChunk, onDone, onError }
- * @returns {object} - { abort() } to cancel the request
+ * Drop-in compatible with cerebras.streamCompletion() with automatic model cascade
  */
 function streamCompletion(apiKey, question, options = {}) {
   const {
@@ -92,143 +94,193 @@ function streamCompletion(apiKey, question, options = {}) {
     onChunk = () => {},
     onDone = () => {},
     onError = () => {},
-    attempt = 0,
     maxRetries = 2,
   } = options;
 
-  let isAborted = false;
-  let activeReq = null;
+  const control = {
+    aborted: false,
+    settled: false,
+    req: null,
+    retryTimer: null,
+  };
 
-  // Map old Cerebras/legacy model names → current active Groq equivalents
+  const finishDone = (text) => {
+    if (control.aborted || control.settled) return;
+    control.settled = true;
+    clearTimeout(control.retryTimer);
+    onDone(text);
+  };
+
+  const finishError = (err) => {
+    if (control.aborted || control.settled) return;
+    control.settled = true;
+    clearTimeout(control.retryTimer);
+    onError(err);
+  };
+
   const modelMap = {
-    // Legacy Cerebras names → Groq equivalents
-    'llama-3.3-70b':         'openai/gpt-oss-120b',
-    'llama-3.1-8b':          'openai/gpt-oss-20b',
-    'qwen-3-32b':            'qwen/qwen3.8-27b',
-    'gemma-4-31b':           'openai/gpt-oss-20b',
-    // Legacy Groq model names (retired)
+    'llama-3.3-70b':           'openai/gpt-oss-120b',
+    'llama-3.1-8b':            'openai/gpt-oss-20b',
+    'qwen-3-32b':              'qwen/qwen3.8-27b',
+    'gemma-4-31b':             'openai/gpt-oss-20b',
     'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
     'llama-3.1-8b-instant':    'openai/gpt-oss-20b',
     'qwen-qwq-32b':            'qwen/qwen3.8-27b',
     'gemma2-9b-it':            'openai/gpt-oss-20b',
-    // New Cerebras model names → Groq equivalents
-    'gpt-oss-120b':          'openai/gpt-oss-120b',
-    'qwen-3.8-27b':          'qwen/qwen3.8-27b',
-    'gemma-4-31b-cerebras':  'openai/gpt-oss-20b',
+    'gpt-oss-120b':            'openai/gpt-oss-120b',
+    'qwen-3.8-27b':            'qwen/qwen3.8-27b',
+    'gemma-4-31b-cerebras':    'openai/gpt-oss-20b',
   };
-  const resolvedModel = modelMap[model] || model;
-
+  const primaryModel = modelMap[model] || model;
+  const chain = [primaryModel, ...FALLBACK_MODELS.filter(m => m !== primaryModel)];
   const systemPrompt = buildSystemPrompt(context);
 
-  const payload = JSON.stringify({
-    model: resolvedModel,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: question }
-    ],
-    stream: true,
-    max_tokens: 1024,
-    temperature: 0.7,
-    top_p: 0.9,
-  });
+  function runAttempt(fallbackIdx, attempt) {
+    if (control.aborted || control.settled) return;
 
-  activeReq = https.request({
-    hostname: GROQ_BASE,
-    path: '/openai/v1/chat/completions',
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-      'Accept': 'text/event-stream',
-    },
-  }, (res) => {
-    // Handle 429 rate-limit — retry with backoff
-    if (res.statusCode === 429) {
-      if (attempt < maxRetries && !isAborted) {
-        const delay = 1000 * Math.pow(2, attempt); // 1s, 2s
-        console.warn(`⚠️ Groq 429 rate-limited. Retrying in ${delay}ms (Attempt ${attempt + 1}/${maxRetries})...`);
-        setTimeout(() => {
-          if (!isAborted) {
-            streamCompletion(apiKey, question, { ...options, attempt: attempt + 1 });
-          }
-        }, delay);
-        return;
-      } else {
-        if (!isAborted) onError(new Error('Groq rate limit exceeded. Please wait a moment.'));
-        return;
-      }
-    }
+    const resolvedModel = chain[fallbackIdx] || DEFAULT_MODEL;
+    const payload = JSON.stringify({
+      model: resolvedModel,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: question }
+      ],
+      stream: true,
+      max_tokens: 1024,
+      temperature: 0.7,
+      top_p: 0.9,
+    });
 
-    if (res.statusCode !== 200) {
-      let errorBody = '';
-      res.on('data', (chunk) => { errorBody += chunk.toString(); });
-      res.on('end', () => {
-        if (!isAborted) onError(new Error(`Groq API error ${res.statusCode}: ${errorBody}`));
-      });
-      res.on('error', (err) => { if (!isAborted) onError(err); });
-      return;
-    }
-
-    let buffer = '';
-    let fullText = '';
-
-    res.on('data', (chunk) => {
-      if (isAborted) return;
-      buffer += chunk.toString();
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || !trimmed.startsWith('data: ')) continue;
-
-        const data = trimmed.slice(6);
-        if (data === '[DONE]') {
-          if (!isAborted) onDone(fullText);
+    const req = https.request({
+      hostname: GROQ_BASE,
+      path: '/openai/v1/chat/completions',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+        'Accept': 'text/event-stream',
+      },
+    }, (res) => {
+      // Handle 429 rate-limit — cascade immediately across active Groq models first
+      if (res.statusCode === 429) {
+        res.resume();
+        if (fallbackIdx + 1 < chain.length && !control.aborted && !control.settled) {
+          console.warn(`⚠️ Groq ${resolvedModel} 429 — switching immediately to ${chain[fallbackIdx + 1]}...`);
+          runAttempt(fallbackIdx + 1, 0);
           return;
         }
-
-        try {
-          const parsed = JSON.parse(data);
-          const delta = parsed.choices?.[0]?.delta?.content;
-          if (delta && !isAborted) {
-            fullText += delta;
-            onChunk(delta, fullText);
-          }
-        } catch (e) {}
-      }
-    });
-
-    res.on('end', () => {
-      if (!isAborted && fullText) onDone(fullText);
-    });
-
-    res.on('error', (err) => {
-      if (!isAborted) onError(err);
-    });
-  });
-
-  activeReq.on('error', (err) => {
-    if (attempt < maxRetries && !isAborted) {
-      const delay = 1000 * Math.pow(2, attempt);
-      setTimeout(() => {
-        if (!isAborted) {
-          streamCompletion(apiKey, question, { ...options, attempt: attempt + 1 });
+        if (attempt < maxRetries && !control.aborted && !control.settled) {
+          const delay = 1000 * Math.pow(2, attempt); // 1s, 2s
+          console.warn(`⚠️ Groq 429 rate-limited. Retrying in ${delay}ms (Attempt ${attempt + 1}/${maxRetries})...`);
+          control.retryTimer = setTimeout(() => {
+            runAttempt(0, attempt + 1);
+          }, delay);
+          return;
         }
-      }, delay);
-      return;
-    }
-    if (!isAborted) onError(err);
-  });
+        finishError(new Error('Groq rate limit exceeded.'));
+        return;
+      }
 
-  activeReq.write(payload);
-  activeReq.end();
+      if (res.statusCode !== 200) {
+        let errorBody = '';
+        res.on('data', (chunk) => { errorBody += chunk.toString(); });
+        res.on('end', () => {
+          if (fallbackIdx + 1 < chain.length && !control.aborted && !control.settled) {
+            console.warn(`⚠️ Groq ${resolvedModel} HTTP ${res.statusCode} — cascading to ${chain[fallbackIdx + 1]}...`);
+            runAttempt(fallbackIdx + 1, 0);
+            return;
+          }
+          finishError(new Error(`Groq API error ${res.statusCode}: ${errorBody}`));
+        });
+        res.on('error', (err) => finishError(err));
+        return;
+      }
+
+      let buffer = '';
+      let fullText = '';
+      let resHandled = false;
+
+      res.on('data', (chunk) => {
+        if (resHandled || control.aborted || control.settled) return;
+        buffer += chunk.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith('data: ')) continue;
+
+          const data = trimmed.slice(6);
+          if (data === '[DONE]') {
+            resHandled = true;
+            if (fullText) {
+              finishDone(fullText);
+            } else if (fallbackIdx + 1 < chain.length) {
+              console.warn(`⚠️ Groq ${resolvedModel} returned empty stream — cascading to ${chain[fallbackIdx + 1]}...`);
+              runAttempt(fallbackIdx + 1, 0);
+            } else {
+              finishError(new Error('Groq stream ended with empty response'));
+            }
+            return;
+          }
+
+          try {
+            const parsed = JSON.parse(data);
+            const delta = parsed.choices?.[0]?.delta?.content;
+            if (delta && !resHandled && !control.aborted && !control.settled) {
+              fullText += delta;
+              onChunk(delta, fullText);
+            }
+          } catch (e) {}
+        }
+      });
+
+      res.on('end', () => {
+        if (resHandled || control.aborted || control.settled) return;
+        resHandled = true;
+        if (fullText) {
+          finishDone(fullText);
+        } else if (fallbackIdx + 1 < chain.length) {
+          console.warn(`⚠️ Groq ${resolvedModel} ended with empty stream — cascading to ${chain[fallbackIdx + 1]}...`);
+          runAttempt(fallbackIdx + 1, 0);
+        } else {
+          finishError(new Error('Groq stream ended with empty response'));
+        }
+      });
+
+      res.on('error', (err) => {
+        if (resHandled || control.aborted || control.settled) return;
+        resHandled = true;
+        finishError(err);
+      });
+    });
+
+    control.req = req;
+
+    req.on('error', (err) => {
+      if (control.aborted || control.settled) return;
+      if (attempt < maxRetries) {
+        const delay = 1000 * Math.pow(2, attempt);
+        control.retryTimer = setTimeout(() => {
+          runAttempt(fallbackIdx, attempt + 1);
+        }, delay);
+        return;
+      }
+      finishError(err);
+    });
+
+    req.write(payload);
+    req.end();
+  }
+
+  runAttempt(0, 0);
 
   return {
     abort: () => {
-      isAborted = true;
-      if (activeReq) {
-        try { activeReq.destroy(); } catch (e) {}
+      control.aborted = true;
+      clearTimeout(control.retryTimer);
+      if (control.req) {
+        try { control.req.destroy(); } catch (e) {}
       }
     }
   };

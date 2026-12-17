@@ -30,9 +30,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openExternal: (url) => ipcRenderer.send('open-external', url),
 
 
-  // ─── Cerebras AI (Streaming) ──────────────────────────────────
-  streamAI: (question, model, context, requestId) => {
-    ipcRenderer.send('ai-stream-request', { question, model, context, requestId });
+  // ─── Text AI (Streaming: Cerebras → Groq → Gemini) ────────────
+  streamAI: (question, model, context, requestId, keys) => {
+    ipcRenderer.send('ai-stream-request', { question, model, context, requestId, keys });
   },
   abortAI: () => {
     ipcRenderer.send('ai-stream-abort');

@@ -41,6 +41,14 @@ try {
   console.warn('⚠️ Groq service failed to load — fallback AI will be disabled.', e.message);
 }
 
+let geminiText = null;
+try {
+  geminiText = require('./services/geminiText');
+  console.log('✅ Gemini text fallback engine loaded.');
+} catch (e) {
+  console.warn('⚠️ Gemini text service failed to load:', e.message);
+}
+
 // ─── Custom Protocol Registration (cocoai://) ────────────────────
 if (process.defaultApp) {
   if (process.argv.length >= 2) {
@@ -108,9 +116,11 @@ app.commandLine.appendSwitch('disable-ipv6');
 let mainWindow;
 let isOverlayVisible = true;
 
-// Store active AI request so we can abort it
+// Store active AI request so we can abort it cleanly
 let activeAIRequest = null;
 let activeRequestId = null;
+let activeStreamCleanup = null;
+let cerebrasBlockedUntil = 0; // Cooldown when Cerebras returns 402/401/403 so Groq handles directly at <200ms
 
 function createWindow() {
   const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
@@ -308,133 +318,214 @@ ipcMain.handle('get-cerebras-models', async () => {
 
 
 // ═══════════════════════════════════════════════════════════════════
-//  IPC HANDLERS — Cerebras AI (Streaming)
+//  IPC HANDLERS — Multi-Tier Streaming AI (Cerebras → Groq → Gemini)
 // ═══════════════════════════════════════════════════════════════════
 
-ipcMain.on('ai-stream-request', (event, { question, model, context, requestId }) => {
-  const cerebrasKey = process.env.CEREBRAS_API_KEY;
-  const groqKey     = process.env.GROQ_API_KEY;
+function abortActiveStream(sender) {
+  if (typeof activeStreamCleanup === 'function') {
+    try { activeStreamCleanup(); } catch (_) {}
+    activeStreamCleanup = null;
+  }
+  if (activeAIRequest) {
+    const prevId = activeRequestId;
+    try { activeAIRequest.abort(); } catch (_) {}
+    activeAIRequest = null;
+    activeRequestId = null;
+    if (prevId && sender && !sender.isDestroyed()) {
+      sender.send('ai-stream-aborted', { requestId: prevId });
+    }
+  } else {
+    activeRequestId = null;
+  }
+}
 
-  // ── Helper: try Groq as silent fallback ──────────────────────
-  function tryGroqFallback(reason) {
-    if (!groq || !groqKey) {
-      console.warn(`[AI] Groq fallback unavailable (${reason}). No fallback engine.`);
+ipcMain.on('ai-stream-request', (event, { question, model, context, requestId, keys }) => {
+  const cerebrasKey = (keys && keys.cerebras) || process.env.CEREBRAS_API_KEY;
+  const groqKey     = (keys && keys.groq)     || process.env.GROQ_API_KEY;
+  const geminiKey   = (keys && keys.gemini)   || process.env.GEMINI_API_KEY;
+
+  // Always abort any still-running prior AI request so Q1/Q2 streams and timers never collide
+  abortActiveStream(event.sender);
+  activeRequestId = requestId;
+  const isStale = () => activeRequestId !== requestId;
+
+  // ── Tier 3: Gemini Text Streaming Fallback ────────────────────
+  function tryGeminiFallback(reason) {
+    if (isStale()) return;
+    if (!geminiText || !geminiKey) {
+      activeAIRequest = null;
+      activeRequestId = null;
+      activeStreamCleanup = null;
       if (!event.sender.isDestroyed()) {
-        event.sender.send('ai-stream-error', { requestId, error: `Primary AI failed: ${reason}` });
+        event.sender.send('ai-stream-error', { requestId, error: `AI failed (${reason}) and Gemini text fallback is unavailable.` });
       }
       return;
     }
-    console.warn(`[AI] Cerebras failed (${reason}) — switching to Groq fallback silently...`);
-    if (!event.sender.isDestroyed()) {
-      // Notify UI with a subtle warning (not a full error)
-      event.sender.send('ai-stream-fallback', { requestId, engine: 'groq', reason });
-    }
-    activeRequestId = requestId;
 
-    // MID-STREAM WATCHDOG for Groq fallback — same 15s rolling timeout
+    console.warn(`[AI] Switching to Gemini 3rd-tier text fallback (${reason})...`);
+    if (!event.sender.isDestroyed()) {
+      event.sender.send('ai-stream-fallback', { requestId, engine: 'gemini', reason });
+    }
+
+    let geminiWatchdog = null;
+    const resetGeminiWatchdog = () => {
+      clearTimeout(geminiWatchdog);
+      geminiWatchdog = setTimeout(() => {
+        if (isStale()) return;
+        console.warn('[AI] Gemini text stall (>15s) — aborting.');
+        try { activeAIRequest?.abort(); } catch (_) {}
+        activeAIRequest = null;
+        activeRequestId = null;
+        activeStreamCleanup = null;
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('ai-stream-error', { requestId, error: 'AI stream timed out across all providers.' });
+        }
+      }, 15000);
+    };
+    activeStreamCleanup = () => clearTimeout(geminiWatchdog);
+    resetGeminiWatchdog();
+
+    activeAIRequest = geminiText.streamCompletion(geminiKey, question, {
+      context: context || {},
+      onChunk: (chunk, fullText) => {
+        if (isStale()) return;
+        resetGeminiWatchdog();
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('ai-stream-chunk', { requestId, chunk, fullText });
+        }
+      },
+      onDone: (fullText) => {
+        clearTimeout(geminiWatchdog);
+        if (isStale()) return;
+        activeAIRequest = null;
+        activeRequestId = null;
+        activeStreamCleanup = null;
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('ai-stream-done', { requestId, fullText });
+        }
+      },
+      onError: (err) => {
+        clearTimeout(geminiWatchdog);
+        if (isStale()) return;
+        activeAIRequest = null;
+        activeRequestId = null;
+        activeStreamCleanup = null;
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('ai-stream-error', { requestId, error: `AI Engine Error: ${err.message}` });
+        }
+      },
+    });
+  }
+
+  // ── Tier 2: Groq LPU Fallback (with Tier 3 Gemini failover) ───
+  function tryGroqFallback(reason, silent = false) {
+    if (isStale()) return;
+    if (!groq || !groqKey) {
+      console.warn(`[AI] Groq fallback unavailable (${reason}) — trying Gemini text...`);
+      tryGeminiFallback(reason);
+      return;
+    }
+    if (!silent) {
+      console.warn(`[AI] Cerebras failed (${reason}) — switching to Groq fallback...`);
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('ai-stream-fallback', { requestId, engine: 'groq', reason });
+      }
+    }
+
     let groqMidStreamTimer = null;
     const resetGroqWatchdog = () => {
       clearTimeout(groqMidStreamTimer);
       groqMidStreamTimer = setTimeout(() => {
-        if (activeAIRequest) {
-          console.warn('[AI] Groq mid-stream stall detected (>15s no new chunk) — aborting.');
-          try { activeAIRequest.abort(); } catch (_) {}
-          activeAIRequest = null;
-          activeRequestId = null;
-          if (!event.sender.isDestroyed()) {
-            event.sender.send('ai-stream-error', { requestId, error: 'AI stream timed out (Groq stalled for 15s). Please try again.' });
-          }
-        }
+        if (isStale()) return;
+        console.warn('[AI] Groq stall detected (>15s no new chunk) — failing over to Gemini text...');
+        try { activeAIRequest?.abort(); } catch (_) {}
+        activeAIRequest = null;
+        activeStreamCleanup = null;
+        tryGeminiFallback('Groq stalled for 15s');
       }, 15000);
     };
-    // Start watchdog immediately — Groq should send first chunk within 15s
+    activeStreamCleanup = () => clearTimeout(groqMidStreamTimer);
     resetGroqWatchdog();
 
     activeAIRequest = groq.streamCompletion(groqKey, question, {
-      model: groq.DEFAULT_MODEL,
+      model: model || groq.DEFAULT_MODEL,
       context: context || {},
       onChunk: (chunk, fullText) => {
-        resetGroqWatchdog(); // Reset rolling watchdog on every Groq chunk
+        if (isStale()) return;
+        resetGroqWatchdog();
         if (!event.sender.isDestroyed()) {
           event.sender.send('ai-stream-chunk', { requestId, chunk, fullText });
         }
       },
       onDone: (fullText) => {
         clearTimeout(groqMidStreamTimer);
+        if (isStale()) return;
         activeAIRequest = null;
         activeRequestId = null;
+        activeStreamCleanup = null;
         if (!event.sender.isDestroyed()) {
           event.sender.send('ai-stream-done', { requestId, fullText });
         }
       },
       onError: (err) => {
         clearTimeout(groqMidStreamTimer);
+        if (isStale()) return;
         activeAIRequest = null;
-        activeRequestId = null;
-        if (!event.sender.isDestroyed()) {
-          event.sender.send('ai-stream-error', { requestId, error: `Both Cerebras and Groq failed: ${err.message}` });
-        }
+        activeStreamCleanup = null;
+        tryGeminiFallback((err && err.message) || 'Groq error');
       },
     });
   }
 
-  // ── No Cerebras? Go straight to Groq ─────────────────────────
-  if (!cerebras || !cerebrasKey) {
-    tryGroqFallback('Cerebras not configured');
+  // ── Bypass blocked/missing Cerebras straight to Groq/Gemini ──
+  if (!cerebras || !cerebrasKey || Date.now() < cerebrasBlockedUntil) {
+    tryGroqFallback('Cerebras bypassed — direct Groq LPU', true);
     return;
   }
 
-  // Only abort previous request if it has NOT started streaming yet (stuck in queue)
-  if (activeAIRequest && !activeAIRequest.hasStreamedTokens) {
-    if (activeRequestId && !event.sender.isDestroyed()) {
-      event.sender.send('ai-stream-aborted', { requestId: activeRequestId });
-    }
-    try { activeAIRequest.abort(); } catch (_) {}
-    activeAIRequest = null;
-    activeRequestId = null;
-  }
-
-  // ── Primary: Cerebras — fallback to Groq on error or >1000ms delay ────────────
-  activeRequestId = requestId;
+  // ── Tier 1: Cerebras — fallback to Groq on error or >1000ms delay ──
   let receivedFirstChunk = false;
+  let midStreamTimer = null;
 
-  // WATCHDOG: Fires if first chunk takes >1000ms (Cerebras latency spike → failover)
   let firstChunkTimer = setTimeout(() => {
+    if (isStale()) return;
     if (!receivedFirstChunk && activeAIRequest) {
       console.warn('[AI] Cerebras first chunk delayed >1000ms — failing over to Groq LPUs...');
-      if (activeAIRequest.abort) activeAIRequest.abort();
+      try { activeAIRequest.abort(); } catch (_) {}
       activeAIRequest = null;
-      activeRequestId = null;
+      activeStreamCleanup = null;
       tryGroqFallback('Cerebras response latency > 1000ms');
     }
   }, 1000);
 
-  // MID-STREAM WATCHDOG: Fires if stream stalls silently for >15s after first chunk.
-  // Prevents the UI spinner from hanging forever if Cerebras drops the connection mid-generation.
-  let midStreamTimer = null;
   const resetMidStreamWatchdog = () => {
     clearTimeout(midStreamTimer);
     midStreamTimer = setTimeout(() => {
+      if (isStale()) return;
       if (activeAIRequest) {
-        console.warn('[AI] Cerebras mid-stream stall detected (>15s no new chunk) — aborting.');
+        console.warn('[AI] Cerebras mid-stream stall detected (>15s no new chunk) — failing over to Groq...');
         try { activeAIRequest.abort(); } catch (_) {}
         activeAIRequest = null;
-        activeRequestId = null;
-        if (!event.sender.isDestroyed()) {
-          event.sender.send('ai-stream-error', { requestId, error: 'AI stream timed out (stalled for 15s mid-response). Please try again.' });
-        }
+        activeStreamCleanup = null;
+        tryGroqFallback('Cerebras mid-stream stall >15s');
       }
     }, 15000);
+  };
+
+  activeStreamCleanup = () => {
+    clearTimeout(firstChunkTimer);
+    clearTimeout(midStreamTimer);
   };
 
   const reqObj = cerebras.streamCompletion(cerebrasKey, question, {
     model: model || cerebras.DEFAULT_MODEL,
     context: context || {},
     onChunk: (chunk, fullText) => {
+      if (isStale()) return;
       receivedFirstChunk = true;
       if (reqObj) reqObj.hasStreamedTokens = true;
       clearTimeout(firstChunkTimer);
-      resetMidStreamWatchdog(); // Reset rolling 15s watchdog on every chunk
+      resetMidStreamWatchdog();
       if (!event.sender.isDestroyed()) {
         event.sender.send('ai-stream-chunk', { requestId, chunk, fullText });
       }
@@ -442,8 +533,10 @@ ipcMain.on('ai-stream-request', (event, { question, model, context, requestId })
     onDone: (fullText) => {
       clearTimeout(firstChunkTimer);
       clearTimeout(midStreamTimer);
+      if (isStale()) return;
       activeAIRequest = null;
       activeRequestId = null;
+      activeStreamCleanup = null;
       if (!event.sender.isDestroyed()) {
         event.sender.send('ai-stream-done', { requestId, fullText });
       }
@@ -451,24 +544,23 @@ ipcMain.on('ai-stream-request', (event, { question, model, context, requestId })
     onError: (err) => {
       clearTimeout(firstChunkTimer);
       clearTimeout(midStreamTimer);
+      if (isStale()) return;
       activeAIRequest = null;
-      activeRequestId = null;
-      // ⚡ Auto-fallback to Groq instead of showing error
-      tryGroqFallback(err.message || 'unknown error');
+      activeStreamCleanup = null;
+      const errMsg = (err && err.message) || 'unknown error';
+      if (/402|payment|401|403/i.test(errMsg)) {
+        cerebrasBlockedUntil = Date.now() + 60 * 60 * 1000;
+        tryGroqFallback(errMsg, true);
+        return;
+      }
+      tryGroqFallback(errMsg);
     },
   });
   activeAIRequest = reqObj;
 });
 
 ipcMain.on('ai-stream-abort', (event) => {
-  if (activeAIRequest) {
-    if (activeRequestId && event.sender && !event.sender.isDestroyed()) {
-      event.sender.send('ai-stream-aborted', { requestId: activeRequestId });
-    }
-    activeAIRequest.abort();
-    activeAIRequest = null;
-    activeRequestId = null;
-  }
+  abortActiveStream(event.sender);
 });
 
 // ═══════════════════════════════════════════════════════════════════
