@@ -1,7 +1,7 @@
-# ─── Co-Owned & Co-Created by Hey-Astreon & Silenttears-cloud ───
+# ─── Co-Owned & Co-Created by Hey-Astreon & Ayushi507 ───
 appId: com.cocoai.copilot
 productName: Coco AI
-copyright: "Copyright © 2026 Roushan (Hey-Astreon) & Ayushi Raj (Silenttears-cloud). All rights reserved."
+copyright: "Copyright © 2026 Roushan (Hey-Astreon) & Ayushi Raj (Ayushi507). All rights reserved."
 artifactName: "CocoAI_Installer_v${version}.${ext}"
 directories:
   output: dist

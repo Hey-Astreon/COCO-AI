@@ -668,6 +668,7 @@ class DeepgramService {
   }
 
   pause() {
+    this._stopAudioLevelAnalyzer();
     if (this.mediaRecorder?.state === 'recording') {
       this.mediaRecorder.pause();
       this._setStatus('paused');
@@ -677,6 +678,7 @@ class DeepgramService {
   resume() {
     if (this.mediaRecorder?.state === 'paused') {
       this.mediaRecorder.resume();
+      this._startAudioLevelAnalyzer();
       this._setStatus('listening');
     }
   }

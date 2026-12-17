@@ -6,6 +6,20 @@
 // Load environment variables FIRST
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 
+// Load bundled client-safe runtime AI/STT keys when running as packaged release (never includes GH_TOKEN)
+try {
+  const fs = require('fs');
+  const runtimeKeysPath = require('path').join(__dirname, 'runtime-keys.json');
+  if (fs.existsSync(runtimeKeysPath)) {
+    const runtimeKeys = JSON.parse(fs.readFileSync(runtimeKeysPath, 'utf8').replace(/^\uFEFF/, ''));
+    ['DEEPGRAM_API_KEY', 'GEMINI_API_KEY', 'BUILD_NVIDIA_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY'].forEach((k) => {
+      if (!process.env[k] && typeof runtimeKeys[k] === 'string' && runtimeKeys[k].trim()) {
+        process.env[k] = runtimeKeys[k].trim();
+      }
+    });
+  }
+} catch (_) {}
+
 // ─── IPv4-First DNS Resolution (fixes IPv6 timeout on Indian ISPs) ──────────
 // Forces Node.js https module (used by Cerebras/Groq) to prefer IPv4 addresses.
 // Without this, connections to AI APIs can stall on IPv6 routes that time out.
