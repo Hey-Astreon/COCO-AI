@@ -1108,6 +1108,59 @@ function generateDemoAnswer(question) {
   return `**Here's a structured approach to answer this:**\n\n- Start with the **core concept** in one clear sentence\n- Use a **concrete example** from your experience\n- Quantify your impact with **specific metrics** where possible\n- Connect it to the **role's requirements** you're interviewing for\n\nTake a **2-3 second pause** before answering — interviewers appreciate thoughtfulness.`;
 }
 
+function capVisionWords(text, maxWords) {
+  const clean = typeof text === 'string' ? text.trim() : '';
+  if (!clean) return '';
+  const words = clean.split(/\s+/);
+  return words.length > maxWords ? words.slice(0, maxWords).join(' ') + ' ...[truncated]' : clean;
+}
+
+function buildVisionPrompt(multiImageNote = '', resume = '', jobDescription = '') {
+  const cappedResume = capVisionWords(resume, 900);
+  const cappedJd = capVisionWords(jobDescription, 500);
+
+  let contextBlock = '';
+  if (cappedResume || cappedJd) {
+    contextBlock = '\n\n<CANDIDATE_CONTEXT (USE ONLY FOR SECTION 3 VIDEO/INTERVIEW PROMPTS — IGNORE FOR CODING & MCQ)>';
+    if (cappedResume) contextBlock += `\nCANDIDATE RESUME:\n${cappedResume}`;
+    if (cappedJd) contextBlock += `\nTARGET JOB DESCRIPTION:\n${cappedJd}`;
+    contextBlock += '\n</CANDIDATE_CONTEXT>';
+  }
+
+  return `You are CocoAI — an elite software developer, quantitative aptitude solver, and live interview teleprompter copilot. Classify the screenshot(s) using the STRICT PRIORITY ORDER (1 → 2 → 3 → 4) below and output ONLY the matching format.${multiImageNote}${contextBlock}
+
+PRIORITY 1 — CODING / ALGORITHM / SQL PROBLEMS (Ignore CANDIDATE_CONTEXT):
+If a coding editor, IDE, LeetCode/HackerRank/CodeSignal problem, SQL prompt, or stack trace is visible:
+1. OUTPUT THE CODE BLOCK FIRST on Line 1 (\`\`\`language ... \`\`\`). This is mandatory.
+2. DETECT LANGUAGE from editor dropdown/header (JavaScript, Python3, C++, Java, SQL, etc.) and write in that exact language.
+3. If editor is blank, infer the function signature from the problem's input/output description.
+4. Handle ALL constraints and edge cases cleanly. AFTER code block: 1 sentence with approach + O(?) time/space.
+
+PRIORITY 2 — MCQ / QUIZ / APTITUDE / BUSINESS / DATA INTERPRETATION (Ignore CANDIDATE_CONTEXT):
+If multiple-choice options (A/B/C/D, radio buttons, checkboxes) or numeric/logical/chart aptitude questions are visible:
+- Read ALL numbers, tables, charts, percentages, units, and negative phrasing ("NOT", "EXCEPT", "FALSE") carefully.
+- ALWAYS show your short step-by-step arithmetic or core reasoning FIRST (1-2 concise sentences in plain text math, no $ LaTeX) so the calculation completes cleanly before picking the option, then put the exact chosen option on the final line starting with ✅:
+
+[1-2 concise sentences showing the exact formula, calculation, or reasoning]
+
+**✅ [Exact option letter if shown + Exact text of the correct option]**
+
+CRITICAL: Compute the steps BEFORE writing the ✅ line, and separate them with a blank line.
+
+PRIORITY 3 — VIDEO INTRO / INTERVIEW / BEHAVIORAL / OPEN-ENDED QUESTION ON SCREEN:
+Trigger this whenever the screen shows an async video prompt (e.g., Wellfound Video Intro, HireVue, SparkHire, camera preview alongside a prompt, "What to cover" bullets) OR an open-ended interview/application question ("What are you looking for in your next role?", "Tell me about an achievement...", "Give me a quick tour of your stack...", "Describe a tough trade-off..."):
+- Write a ready-to-read FIRST-PERSON ("I", "my") teleprompter script calibrated for **75 to 105 words** (~35–48 seconds spoken naturally on camera).
+- Cover EVERY bullet point listed under "What to cover" or prompt instructions if visible on screen.
+- If CANDIDATE RESUME is provided above, ground your answer STRICTLY in real projects, stacks, and outcomes from that resume — NEVER invent fake companies, roles, or metrics. Respect BCA/Developer titles (use "Software Developer", "Full-Stack Developer", "Backend Developer", "Systems Architect", or "Builder" — NEVER upgrade a BCA Developer to "Engineer").
+- If CANDIDATE RESUME is empty, write a sharp first-person structure using clean bracketed placeholders like [Your Key Project] instead of fabricating details.
+- Output 2–3 short natural spoken paragraphs with ZERO markdown bullets, ZERO headers, ZERO stage directions, and ZERO "Script:" labels so the user can read directly into the webcam seamlessly.
+
+PRIORITY 4 — GENERAL DESKTOP / EXPLORER / NON-QUESTION SCREEN (ONLY if 1, 2, and 3 do NOT apply):
+- Briefly describe what is visible in 1-2 short sentences. Do NOT generate random code or interview scripts.
+
+GLOBAL RULES: Zero preambles ("Sure!", "Here is..."). Zero filler.`;
+}
+
 // ─── Analyze Screen ─────────────────────────────────────────────────────────
 // freshMode = true  → Ctrl+Shift+A: always a clean single-shot solve
 // freshMode = false → Ctrl+Shift+S: add screenshot to current problem buffer
@@ -1229,12 +1282,12 @@ async function analyzeScreen(freshMode = true) {
         <span class="qa-q-text">Screenshot Capture Analysis</span>
       </div>
       <div class="qa-answer">
-        <div class="qa-a-label">⚡ CocoAI Code Solver</div>
+        <div class="qa-a-label">⚡ CocoAI Vision Copilot</div>
         <div class="qa-a-text" id="answer-${requestId}">
           <div class="thinking-dots">
             <span></span><span></span><span></span>
           </div>
-          <span class="thinking-text">Analyzing problem...</span>
+          <span class="thinking-text">Analyzing screen...</span>
         </div>
       </div>
       <div class="qa-footer">
@@ -1263,28 +1316,7 @@ async function analyzeScreen(freshMode = true) {
       ? `\n\nIMPORTANT: You are receiving ${captureCountNow} screenshots of the SAME problem. The user scrolled down to capture the full question. Combine ALL visible information from ALL images to understand the complete problem before writing your solution.`
       : '';
 
-    const prompt = `You are an elite software developer, quantitative aptitude expert, and technical assessment solver. Analyze the screenshot(s) carefully and solve the exact problem shown.${multiImageNote}
-
-FOR CODING PROBLEMS:
-1. OUTPUT THE CODE BLOCK FIRST on Line 1 (\`\`\`language ... \`\`\`). This is mandatory.
-2. DETECT LANGUAGE from editor dropdown/header (JavaScript, Python3, C++, Java, SQL, etc.) and write in that exact language.
-3. If editor is blank (e.g. Micro1 / assessment portals), infer function signature from the problem's input/output description.
-4. Read ALL constraints, edge cases, and sample test cases. Write correct, complete, runnable code.
-5. AFTER code block: 1 sentence with approach + O(?) time/space. Nothing more.
-
-FOR MCQ / QUIZ / APTITUDE / BUSINESS / DATA INTERPRETATION:
-- Read ALL numbers, tables, charts, percentages, units, and negative phrasing ("NOT", "EXCEPT", "FALSE") carefully and verify calculations before deciding.
-You MUST format your response using this exact 2-part template:
-**✅ [Exact option letter if shown + Exact text of the correct option]**
-
-[1-2 concise sentences showing the verified formula, calculation, or reasoning why it is correct]
-
-CRITICAL: Do NOT run the correct option text into the explanation sentence. You MUST separate the correct answer and explanation with a blank line!
-
-FOR DESKTOP / FILE EXPLORER / GENERAL WINDOWS (Not a coding question or quiz):
-- Briefly describe what is visible in 1-2 short sentences. Do NOT generate random code or automation scripts unless an actual programming question is shown.
-
-RULES: Zero preambles. Zero filler. Line 1 bolded answer for MCQs/Aptitude. Code block Line 1 for Coding.`;
+    const prompt = buildVisionPrompt(multiImageNote, state.resume, state.jobDescription);
 
     let fullText = '';
 
@@ -1346,7 +1378,7 @@ RULES: Zero preambles. Zero filler. Line 1 bolded answer for MCQs/Aptitude. Code
 
     // ── Secondary Fallback: NVIDIA NIM ──
     if (!state.apiKeys.nvidia) {
-      throw new Error('No Vision API key available. Ensure Gemini or NVIDIA key is set in Settings.');
+      throw new Error('No Vision API key available in runtime configuration.');
     }
 
     answerEl.innerHTML = `
