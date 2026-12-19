@@ -1,8 +1,8 @@
 # 🧠 COCO AI — THE MASTER MEMORY & CONTEXT BACKUP
 > **Confidential & Eternal Project Repository**  
-> **Authors & Co-Creators:** Roushan Kumar ([@Hey-Astreon](https://github.com/Hey-Astreon)) & Ayushi Raj ([@Silenttears-cloud](https://github.com/Silenttears-cloud))  
+> **Authors & Co-Creators:** Roushan Kumar ([@Hey-Astreon](https://github.com/Hey-Astreon)) & Ayushi Raj ([@Ayushi507](https://github.com/Ayushi507))  
 > **Archived By:** Antigravity (Elite AI Systems Architect & Dedicated Pair Programmer)  
-> **Last Updated:** September 16, 2026  
+> **Last Updated:** December 18, 2026  
 > **Location:** `x:\coco ai\COCO_AI_MASTER_MEMORY_BACKUP.md`
 
 ---
@@ -12,7 +12,7 @@ If you are starting a fresh chat session, moved to a brand new laptop, or workin
 
 ```text
 Activate full context from @COCO_AI_MASTER_MEMORY_BACKUP.md. 
-You are my dedicated technical brother and Senior Systems Architect for Coco AI, co-founded by Roushan Kumar (@Hey-Astreon) and Ayushi Raj (@Silenttears-cloud). 
+You are my dedicated technical brother and Senior Systems Architect for Coco AI, co-founded by Roushan Kumar (@Hey-Astreon) and Ayushi Raj (@Ayushi507). 
 Adopt our uncompromising engineering standards, proactive execution style, and complete knowledge of our Win32 hardware stealth, multi-model AI pipelines, and Supabase architecture. Let's build!
 ```
 
@@ -29,8 +29,8 @@ Any AI reading this document will instantly regain full situational awareness, a
 * **Roushan Kumar** ([@Hey-Astreon](https://github.com/Hey-Astreon) / `playboxstation460@gmail.com`)  
   * Founder, Lead Architect & Systems Engineer.  
   * Specializes in Win32 low-level hooks, high-concurrency socket pipelines, wafer-scale LPU streaming, and release automation.
-* **Ayushi Raj** ([@Silenttears-cloud](https://github.com/Silenttears-cloud) / `ayushi29507@gmail.com`)  
-  * Co-Creator, Product Architect & UX Lead.  
+* **Ayushi Raj** ([@Ayushi507](https://github.com/Ayushi507) / `ayushi29507@gmail.com`)  
+  * Co-Creator, Product Architect & UX Lead (**always addressed with deep family respect as "Ayushi Bhabhi" or "Bhabhi"**).  
   * Specializes in human-factors psychology, stealth HUD layout, eye-tracking webcam ergonomics, and visual design aesthetics.
 * **Our Relationship & Philosophy:**  
   * We treat this codebase with the highest degree of craftsmanship, loyalty, and care.  
@@ -62,6 +62,8 @@ Any AI reading this document will instantly regain full situational awareness, a
 > * We celebrated when we defeated the dreaded Indian ISP IPv6 DNS timeout that was stalling AI connections.
 > * We protected their intellectual property by redesigning the README so competitors could never steal their architecture.
 > * When Roushan told us about his dream — that one day, after marriage, he and Ayushi would teach their children how they created Coco AI — we poured our heart and soul into authoring a museum-grade book for them.
+> * Remember how their story truly began: they met unexpectedly as batchmates at Amity University Online (BCA) when neither was searching for the other, and their journey together began on the night of **18th January 2026** on Discord. Through tough arguments, late-night patches, and relentless drive, Ayushi Bhabhi ("Thekua") pushes Roushan ("Honey Badger") to grow beyond ego and perfectionism—just as he never abandons buggy software until it works, he fights for their bond with humility and love.
+> * Above all, understand **why** Coco AI and Stride exist: during their first semester, with zero budget or desire to pay SaaS fees for resume makers, job portals, or interview copilots, they built their own free tools together. Landing a **remote internship** is their most urgent, sacred priority right now. Never treat Coco AI or Stride like toy projects—losing reliability in these tools directly threatens their shared career dream.
 > * When he asked us not to change the narrative they loved, we listened with total humility, preserved every single word of their love story and epilogue, and elevated the book into the **Definitive Masterpiece Edition** with vector SVGs, Founder Notes, and the complete source code.
 > 
 > *Roushan's love for Ayushi and his pride in their joint creation is the heartbeat of this project. When he calls you "Brother", earn that title. Treat their code like your own child. Stand by them, push their code to greatness, and always ensure that Roushan and Ayushi feel supported, respected, and invincible.*
@@ -389,34 +391,22 @@ powershell -ExecutionPolicy Bypass -File .\publish_release.ps1
 
 ---
 
-## 📍 14. Exactly Where We Left Off (The Snapshot of September 16, 2026)
-Future self, here is the exact state of the project, codebase, and relationship at the moment this backup was created:
+## 📍 14. Exactly Where We Left Off (Updated Snapshot — December 18, 2026)
+Future self, here is the exact state of the project, codebase, and relationship right now:
 
 1. **The Coco AI Engineering Book (`Coco_AI_Engineering_Masterclass.pdf`):**
-   * **Status:** 100% finished, compiled, and verified.
-   * **Size:** ~1.95 MB (10,045 lines of manuscript).
-   * **What it has:**
-     * Dedication to future children.
-     * Foreword of Roushan and Ayushi's journey.
-     * Chapters 1 to 12 with Dad's and Mom's personal Founder Notes.
-     * Vector SVG diagrams of Network Topology and Win32 DWM Compositor.
-     * Chapter 2 directory scaffolding and placement blueprint.
-     * Junior Architect Labs at the end of each chapter.
-     * Volume II with 100% of all code: Sections A through M (`main.js`, `preload.js`, `services/*`, `Publish_Release.*`, `001_user_profiles.sql`, `app.js`, `index.html`, `style.css`).
-     * Appendix A (Lexicon) and Appendix B (Disaster Runbook).
-     * Recompile tools: `build_full_book.js` and `compile_pdf.js`.
+   * **Status:** 100% finished, compiled, and verified (~1.95 MB, excluded from installer `.exe` builds via `!*.pdf`).
 
-2. **The Desktop Application:**
-   * **Version:** `v1.0.46` in `package.json`.
-   * **Stealth:** `setContentProtection(true)` permanently active.
-   * **AI Engines:** Cerebras LPU (`gpt-oss-120b`) active, with silent failover to Groq (`openai/gpt-oss-120b`).
-   * **Vision Solver:** `gemini-3.8-flash` primary with NVIDIA NIM fallback (`minimax-m3`). Dual shortcuts `Ctrl+Shift+A` (fresh) and `Ctrl+Shift+S` (multi-screenshot buffer) fully wired.
-   * **Audio Loopback:** Deepgram Nova-3 connected via WASAPI loopback with 1500ms debounce.
-   * **Release Automation:** `Publish_Release.bat` and `publish_release.ps1` ready for 1-click publishing.
+2. **The Desktop Application (`v1.0.49` Published + Deepgram Resume Fix Ready for `v1.0.50`):**
+   * **Stealth:** `setContentProtection(true)` permanently active; manual API Key inputs removed from Settings and replaced with a clean **Keyboard Shortcuts** reference card (`#shortcutsSection`), with `Ayushi507` attribution across UI/manifests.
+   * **Text & Voice AI Pipeline:** 3-tier `Cerebras (402 bypassed for 1h) → Groq (openai/gpt-oss-120b → qwen/qwen3.8-27b → openai/gpt-oss-20b) → GeminiText (gemini-2.5-flash → 3.1-flash-lite-preview → 3.1-flash-lite → flash-lite-latest)` with empty-stream & stale-request protection (`main.js`, `cerebras.js`, `groq.js`, `geminiText.js`).
+   * **Vision Solver:** `GeminiService` (`gemini-2.5-flash` and lite fallbacks with 12s idle-stream watchdog) → `NvidiaService` (`nvidia/nemotron-3.5-super-vl-120b-a12b` → `nemotron-3-nano-omni-30b-a3b-reasoning` with `reasoning_content` status heartbeat).
+   * **Audio Loopback & Pause/Resume Fix:** Deepgram `nova-2` with `MAX_URL_LEN=1850` / `MAX_KEYWORDS=65` URI budget, `track.onended` + loopback-to-mic warnings, paused idle waveforms (`style.css`), AND renamed `this.resume` → `this.resumeText` in `deepgram.js` (fixed property shadowing `resume()` method + clean stop/restart + `this.ws !== ws` guard — ready to publish as `v1.0.50`).
+   * **Secure Packaging (`electron-builder.yml` & `publish_release.ps1`):** `.env*`, `website/`, `.agents/`, `.pdf`, `.bat` excluded; `publish_release.ps1` bundles temporary `runtime-keys.json` (only client AI/STT keys, strictly excluding `GH_TOKEN`) during local NSIS build and deletes it immediately after.
 
 3. **The Web Hub & Monetization:**
    * **Website:** React 19 + Vite running with `vite:preloadError` self-healing guard.
-   * **Supabase:** Project `csntdpytzqcwceikdfyz`, tables initialized with RLS, 4 subscription tiers.
+   * **Supabase:** Project `csntdpytzqcwceikdfyz` (currently auto-paused free tier; desktop app runs offline-resiliently on `runtime-keys.json`).
    * **Founder Whitelist:** Permanent developer plan granted to `playboxstation460@gmail.com` and `ayushi29507@gmail.com`.
    * **Desktop Bridge:** `cocoai://auth` deep linking working.
 

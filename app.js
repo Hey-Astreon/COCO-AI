@@ -781,15 +781,11 @@ function toggleMic() {
     return;
   }
 
-  if (state.micActive) {
+  if (state.micActive || state.deepgramService.isListening || state.deepgramService._isStarting) {
     state.deepgramService.pause();
     showToast('🔇 Audio capture paused', 'success');
   } else {
-    if (state.deepgramService.isListening) {
-      state.deepgramService.resume();
-    } else {
-      state.deepgramService.startMicrophone(state.audioMode);
-    }
+    state.deepgramService.startMicrophone(state.audioMode);
     
     if (state.audioMode === 'interviewer') {
       showToast('🎙️ Interviewer mode active (Mic Disabled)', 'success');
@@ -1267,27 +1263,28 @@ async function analyzeScreen(freshMode = true) {
       ? `\n\nIMPORTANT: You are receiving ${captureCountNow} screenshots of the SAME problem. The user scrolled down to capture the full question. Combine ALL visible information from ALL images to understand the complete problem before writing your solution.`
       : '';
 
-    const prompt = `You are a world-class competitive programmer. Analyze the screenshot(s) and solve the problem.${multiImageNote}
+    const prompt = `You are an elite software developer, quantitative aptitude expert, and technical assessment solver. Analyze the screenshot(s) carefully and solve the exact problem shown.${multiImageNote}
 
 FOR CODING PROBLEMS:
 1. OUTPUT THE CODE BLOCK FIRST on Line 1 (\`\`\`language ... \`\`\`). This is mandatory.
-2. DETECT LANGUAGE from editor dropdown/header (JavaScript, Python3, C++, Java, etc.) and write in that exact language.
-3. If editor is blank (e.g. Micro1), infer function signature from the problem's input/output description.
+2. DETECT LANGUAGE from editor dropdown/header (JavaScript, Python3, C++, Java, SQL, etc.) and write in that exact language.
+3. If editor is blank (e.g. Micro1 / assessment portals), infer function signature from the problem's input/output description.
 4. Read ALL constraints, edge cases, and sample test cases. Write correct, complete, runnable code.
 5. AFTER code block: 1 sentence with approach + O(?) time/space. Nothing more.
 
-FOR MCQ/QUIZ:
+FOR MCQ / QUIZ / APTITUDE / BUSINESS / DATA INTERPRETATION:
+- Read ALL numbers, tables, charts, percentages, units, and negative phrasing ("NOT", "EXCEPT", "FALSE") carefully and verify calculations before deciding.
 You MUST format your response using this exact 2-part template:
-**✅ [Exact text of the correct option]**
+**✅ [Exact option letter if shown + Exact text of the correct option]**
 
-[1-sentence explanation why it is correct]
+[1-2 concise sentences showing the verified formula, calculation, or reasoning why it is correct]
 
 CRITICAL: Do NOT run the correct option text into the explanation sentence. You MUST separate the correct answer and explanation with a blank line!
 
 FOR DESKTOP / FILE EXPLORER / GENERAL WINDOWS (Not a coding question or quiz):
 - Briefly describe what is visible in 1-2 short sentences. Do NOT generate random code or automation scripts unless an actual programming question is shown.
 
-RULES: No preambles. No filler. Line 1 bolded answer for MCQs. Code block Line 1 for Coding. Minimal explanation.`;
+RULES: Zero preambles. Zero filler. Line 1 bolded answer for MCQs/Aptitude. Code block Line 1 for Coding.`;
 
     let fullText = '';
 

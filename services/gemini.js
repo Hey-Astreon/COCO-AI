@@ -44,7 +44,7 @@ const GeminiService = {
     const requestBody = JSON.stringify({
       contents: [{ parts }],
       generationConfig: {
-        temperature: 0.2,
+        temperature: 0.1,
         maxOutputTokens: 4096
       }
     });
@@ -101,6 +101,7 @@ const GeminiService = {
           let buffer = '';
           let fullText = '';
           let streamStarted = false;
+          let notifiedThinking = false;
           const STREAM_IDLE_MS = 12000;
 
           const readWithIdleTimeout = () => {
@@ -134,6 +135,10 @@ const GeminiService = {
                     const parts = Array.isArray(json.candidates?.[0]?.content?.parts)
                       ? json.candidates[0].content.parts
                       : [];
+                    if (!streamStarted && !notifiedThinking && parts.some(p => p && p.thought)) {
+                      notifiedThinking = true;
+                      if (onStatus) onStatus('🧠 Verifying calculation & answer...');
+                    }
                     const chunkText = parts
                       .filter(p => p && !p.thought && typeof p.text === 'string' && p.text.length > 0)
                       .map(p => p.text)

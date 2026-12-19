@@ -38,6 +38,8 @@ class DeepgramService {
     this.onUtteranceEnd = null;   // callback(fullUtterance) — fires when speaker fully stops
     this.onAudioLevel = null;     // callback(level 0-100) — real-time audio volume level
     this._manualStop = false;
+    this._isStarting = false;
+    this._lastAudioMode = 'interviewer';
     this.reconnectAttempts = 0;
     this.maxReconnects = 5;       // increased from 3 → 5 for more resilience
     this.micStreamTracks = null;
@@ -54,8 +56,8 @@ class DeepgramService {
     this._utteranceEndDebounceTimer = null; // Debounce UtteranceEnd to absorb inter-clause pauses
     this._keepAliveTimer = null;
 
-    // Dynamic Context for custom vocabulary boosting
-    this.resume = '';
+    // Dynamic Context for custom vocabulary boosting (named resumeText so it never shadows resume() method!)
+    this.resumeText = '';
     this.jobDescription = '';
   }
 
@@ -63,7 +65,7 @@ class DeepgramService {
    * Update active interview context to extract personalized keywords
    */
   setContext(resume, jobDescription) {
-    this.resume = resume || '';
+    this.resumeText = resume || '';
     this.jobDescription = jobDescription || '';
     console.log('[Deepgram] Active context updated. Custom keywords will be compiled on WebSocket connection.');
   }
@@ -73,7 +75,15 @@ class DeepgramService {
    * and streaming it to Deepgram.
    */
   async startMicrophone(audioMode = 'interviewer') {
+    if (this._isStarting) return;
+    this._isStarting = true;
+    this._lastAudioMode = audioMode;
+
     try {
+      // Tear down any lingering previous session cleanly before starting fresh
+      if (this.ws || this.mediaStream || this.mediaRecorder) {
+        this.stop();
+      }
       this._manualStop = false;
       this._setStatus('connecting');
       let finalStream = null;
@@ -212,6 +222,13 @@ class DeepgramService {
         finalStream = mixedStream;
       }
 
+      if (this._manualStop) {
+        // User clicked pause/stop while getUserMedia was resolving — clean up without connecting
+        this.mediaStream = finalStream;
+        this.stop();
+        return;
+      }
+
       this.mediaStream = finalStream;
       this._attachTrackEndedHandlers();
       this._startAudioLevelAnalyzer();
@@ -221,6 +238,8 @@ class DeepgramService {
       this._setStatus('error');
       if (this.onError) this.onError(err);
       console.error('[Deepgram] Audio capture initialization failed:', err);
+    } finally {
+      this._isStarting = false;
     }
   }
 
@@ -319,7 +338,7 @@ class DeepgramService {
     TECH_KEYWORDS.forEach(term => addSafeKeyword(term));
 
     // 2. Dynamically extract project names and proper nouns from candidate's Resume/JD
-    const textToScan = `${this.resume || ''} ${this.jobDescription || ''}`;
+    const textToScan = `${this.resumeText || ''} ${this.jobDescription || ''}`;
     if (textToScan.trim()) {
       // Extract consecutive Capitalized Word Phrases (2-3 words, e.g. "Astra Vision", "Alyra Lock", "IDBI FinSync")
       const phraseRegex = /\b[A-Z][a-zA-Z0-9-']+(?:\s+[A-Z][a-zA-Z0-9-']+){1,2}\b/g;
@@ -362,9 +381,11 @@ class DeepgramService {
 
     const wsUrl = `wss://api.deepgram.com/v1/listen?${params.toString()}`;
 
-    this.ws = new WebSocket(wsUrl, ['token', this.apiKey]);
+    const ws = new WebSocket(wsUrl, ['token', this.apiKey]);
+    this.ws = ws;
 
-    this.ws.onopen = () => {
+    ws.onopen = () => {
+      if (this.ws !== ws || this._manualStop) return;
       console.log('[Deepgram] WebSocket connected (nova-2 + keywords boost active)');
       this.isListening = true;
       this.reconnectAttempts = 0;
@@ -373,7 +394,8 @@ class DeepgramService {
       this._startKeepAlive();   // prevent idle disconnection (8s Heartbeat)
     };
 
-    this.ws.onmessage = (event) => {
+    ws.onmessage = (event) => {
+      if (this.ws !== ws) return;
       try {
         const data = JSON.parse(event.data);
         this._handleTranscript(data);
@@ -382,25 +404,29 @@ class DeepgramService {
       }
     };
 
-    this.ws.onclose = (event) => {
+    ws.onclose = (event) => {
+      if (this.ws !== ws) return;
       console.log('[Deepgram] WebSocket closed:', event.code, event.reason);
       this.isListening = false;
       this._stopKeepAlive();
       this._stopRecording();
 
-      // Auto-reconnect on unexpected close (not user-initiated)
-      if (event.code !== 1000 && this.reconnectAttempts < this.maxReconnects) {
+      // Auto-reconnect only on unexpected close (not user-initiated pause/stop)
+      if (!this._manualStop && event.code !== 1000 && this.reconnectAttempts < this.maxReconnects) {
         this.reconnectAttempts++;
         const delay = Math.min(600 * this.reconnectAttempts, 3000); // 600ms, 1.2s, 1.8s... up to 3s
         console.log(`[Deepgram] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnects})...`);
         this._setStatus('connecting');
-        setTimeout(() => this._connectWebSocket(), delay);
+        setTimeout(() => {
+          if (this.ws === ws && !this._manualStop) this._connectWebSocket();
+        }, delay);
       } else {
         this._setStatus('paused');
       }
     };
 
-    this.ws.onerror = (err) => {
+    ws.onerror = (err) => {
+      if (this.ws !== ws) return;
       console.error('[Deepgram] WebSocket error:', err);
       this._setStatus('error');
       if (this.onError) this.onError(err);
@@ -668,19 +694,13 @@ class DeepgramService {
   }
 
   pause() {
-    this._stopAudioLevelAnalyzer();
-    if (this.mediaRecorder?.state === 'recording') {
-      this.mediaRecorder.pause();
-      this._setStatus('paused');
-    }
+    // Full clean stop avoids Chromium MediaRecorder WebM timestamp corruption on resume
+    // and guarantees toggling Mic back on opens a clean fresh stream + Deepgram socket.
+    this.stop();
   }
 
-  resume() {
-    if (this.mediaRecorder?.state === 'paused') {
-      this.mediaRecorder.resume();
-      this._startAudioLevelAnalyzer();
-      this._setStatus('listening');
-    }
+  resume(audioMode) {
+    return this.startMicrophone(audioMode || this._lastAudioMode || 'interviewer');
   }
 
   _attachTrackEndedHandlers() {
