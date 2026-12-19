@@ -145,6 +145,11 @@ function streamCompletion(apiKey, question, options = {}) {
     });
 
     control.req = req;
+    req.setTimeout(12000, () => {
+      if (!control.aborted && !control.settled) {
+        req.destroy(new Error(`Gemini text ${model} timeout (>12s)`));
+      }
+    });
 
     req.on('error', (err) => {
       if (control.aborted || control.settled) return;
