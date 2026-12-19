@@ -41,18 +41,21 @@ const GeminiService = {
       });
     }
 
-    const requestBody = JSON.stringify({
-      contents: [{ parts }],
-      generationConfig: {
-        temperature: 0.1,
-        maxOutputTokens: 4096
-      }
-    });
-
     let lastError = null;
 
     for (let modelIdx = 0; modelIdx < this.MODEL_CHAIN.length; modelIdx++) {
       const model = this.MODEL_CHAIN[modelIdx];
+      const generationConfig = {
+        temperature: 0.1,
+        maxOutputTokens: 4096
+      };
+      if (/^gemini-(2\.5|3)/.test(model)) {
+        generationConfig.thinkingConfig = { thinkingBudget: 1024 };
+      }
+      const requestBody = JSON.stringify({
+        contents: [{ parts }],
+        generationConfig
+      });
 
       for (let attempt = 0; attempt < this.MAX_RETRIES; attempt++) {
         try {
