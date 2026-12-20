@@ -10,7 +10,7 @@
 <br/>
 
 [![Live Platform](https://img.shields.io/badge/🌐_Official_Platform-coco--ai--cyan.vercel.app-8b5cf6?style=for-the-badge)](https://coco-ai-cyan.vercel.app)
-[![Release Version](https://img.shields.io/badge/Release-v1.0.45-ec4899?style=for-the-badge&logo=github)](https://github.com/Hey-Astreon/COCO-AI/releases)
+[![Release Version](https://img.shields.io/badge/Release-v1.0.52-ec4899?style=for-the-badge&logo=github)](https://github.com/Hey-Astreon/COCO-AI/releases)
 [![Stealth Protection](https://img.shields.io/badge/DirectX_Protection-100%25_Invisible-10b981?style=for-the-badge)](https://coco-ai-cyan.vercel.app)
 [![Inference Speed](https://img.shields.io/badge/Latency-Sub--200ms-f59e0b?style=for-the-badge&logo=speedtest)](https://coco-ai-cyan.vercel.app)
 [![License](https://img.shields.io/badge/License-Proprietary_Core-blueviolet?style=for-the-badge)](LICENSE)
@@ -69,10 +69,10 @@ CocoAI orchestrates an elite cluster of lightning-fast foundation models with au
 
 | Engine | Primary Architecture | Role & Specialization | Latency |
 | :--- | :--- | :--- | :---: |
-| **Cerebras LPU Cluster** | `gpt-oss-120b`, `qwen-3.8-27b`, `gemma-4-31b` | Ultra-high throughput real-time streaming answers | **~180ms** |
-| **Groq Neural Processing** | `openai/gpt-oss-120b`, `qwen/qwen3.8-27b` | Instant 0ms failover backup if quota triggers | **~210ms** |
-| **Google Gemini Vision** | `gemini-2.5-flash`, `gemini-2.5-flash-lite` | Complex diagram, LeetCode screen & vision parsing | **~450ms** |
-| **Deepgram Nova-3** | Realtime Streaming WASAPI Loopback | Accent-tolerant interviewer voice-to-text recognition | **~120ms** |
+| **Groq Neural Processing** | `openai/gpt-oss-120b`, `qwen/qwen3.8-27b` | Ultra-high throughput primary streaming answers | **~210ms** |
+| **Google Gemini Vision & Text** | `gemini-2.5-flash`, `gemini-3.1-flash-lite-preview` | Screen solver, Wellfound Video Intro, Quant/Aptitude & 3rd-tier failover | **~450ms** |
+| **NVIDIA NIM Vision** | `nvidia/nemotron-3.5-super-vl-120b-a12b` | High-capacity multimodal vision fallback | **~860ms** |
+| **Deepgram Nova-2** | Realtime Streaming WASAPI Loopback | Accent-tolerant interviewer & mic voice-to-text recognition | **~120ms** |
 
 ---
 
@@ -153,8 +153,8 @@ CocoAI was handcrafted, architected, and continuously engineered through countle
 GitHub: [@Hey-Astreon](https://github.com/Hey-Astreon) · Portfolio: [Astreon.me](https://Astreon.me)
 
 ### **Ayushi Raj**
-*Co-Creator & Lead Product / UX Engineer*  
-GitHub: [@Silenttears-cloud](https://github.com/Silenttears-cloud) · Portfolio: [Ayushiraj.me](https://Ayushiraj.me)
+*Co-Creator & Lead Product / UX Developer*  
+GitHub: [@Ayushi507](https://github.com/Ayushi507) · Portfolio: [Ayushiraj.me](https://Ayushiraj.me)
 
 <br/>
 
@@ -171,6 +171,6 @@ GitHub: [@Silenttears-cloud](https://github.com/Silenttears-cloud) · Portfolio:
 
 <br/>
 
-<sub>Copyright © 2026 Roushan (Hey-Astreon) & Ayushi Raj (Silenttears-cloud). All rights reserved.</sub>
+<sub>Copyright © 2026 Roushan (Hey-Astreon) & Ayushi Raj (Ayushi507). All rights reserved.</sub>
 
 </div>

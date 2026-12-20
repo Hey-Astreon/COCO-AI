@@ -11,6 +11,8 @@ const state = {
   sessionTime: 0,
   messageCount: 0,
   autoScroll: true,
+  streamScrollPaused: false,
+  fontSize: 12.5,
   lastAnswer: '',
   currentModel: 'gpt-oss-120b',
   apiKeys: { cerebras: '', deepgram: '', gemini: '', nvidia: '', groq: '' },
@@ -68,6 +70,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   els.audioLevelVisualizer = $('audioLevelVisualizer');
 
   initOpacitySlider();
+  initFontSizeSlider();
   initHotkeys();
   initAutoScroll();
   initModelSelector();
@@ -560,16 +563,71 @@ function initOpacitySlider() {
   updateSlider(toolbarSlider ? toolbarSlider.value : 85);
 }
 
+// ─── Answer Font Size Slider ───────────────────────────────────
+function applyFontSize(px, persist = true) {
+  const num = Math.max(12, Math.min(18, Math.round(Number(px) * 2) / 2));
+  if (Number.isNaN(num)) return;
+  state.fontSize = num;
+  document.documentElement.style.setProperty('--answer-font-size', `${num}px`);
+
+  const slider = $('settingFontSizeSlider');
+  const valEl = $('settingFontSizeValue');
+  if (slider) {
+    slider.value = String(num);
+    const pct = ((num - 12) / (18 - 12)) * 100;
+    slider.style.setProperty('--value', `${pct}%`);
+    slider.style.background = `linear-gradient(to right,
+      var(--accent-primary) 0%,
+      var(--accent-primary) ${pct}%,
+      rgba(255,255,255,0.15) ${pct}%
+    )`;
+  }
+  if (valEl) valEl.textContent = `${num}px`;
+  if (persist) {
+    try { localStorage.setItem('cocoai_font_size', String(num)); } catch (_) {}
+  }
+}
+
+function initFontSizeSlider() {
+  const slider = $('settingFontSizeSlider');
+  const stored = parseFloat(localStorage.getItem('cocoai_font_size'));
+  const initial = !Number.isNaN(stored) ? stored : 12.5;
+  applyFontSize(initial, false);
+  if (slider) {
+    slider.addEventListener('input', (e) => applyFontSize(e.target.value, true));
+  }
+}
+
 // ─── Auto-scroll ────────────────────────────────────────────────
 function initAutoScroll() {
   els.autoScrollCheck.addEventListener('change', () => {
     state.autoScroll = els.autoScrollCheck.checked;
+    if (state.autoScroll) {
+      state.streamScrollPaused = false;
+      scrollToBottom(els.answersFeed);
+    }
   });
+
+  if (els.answersFeed) {
+    els.answersFeed.addEventListener('scroll', () => {
+      const el = els.answersFeed;
+      const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      state.streamScrollPaused = distFromBottom > 48;
+    });
+  }
 }
 
-function scrollToBottom(el) {
-  if (state.autoScroll) {
+function scrollToBottom(el, force = false) {
+  if (!el) return;
+  const pausedForFeed = (el === els.answersFeed) && state.streamScrollPaused;
+  if (force || (state.autoScroll && !pausedForFeed)) {
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }
+}
+
+function autoFollowAnswers() {
+  if (state.autoScroll && !state.streamScrollPaused && els.answersFeed) {
+    els.answersFeed.scrollTop = els.answersFeed.scrollHeight;
   }
 }
 
@@ -606,6 +664,24 @@ function initHotkeys() {
         e.preventDefault();
         cycleStealthMode();
       }
+    }
+    if (ctrl && !shift && (e.key === '=' || e.key === '+')) {
+      e.preventDefault();
+      applyFontSize((state.fontSize || 12.5) + 1);
+      showToast(`🔠 Font size: ${state.fontSize}px`, 'info', 1400);
+      return;
+    }
+    if (ctrl && !shift && e.key === '-') {
+      e.preventDefault();
+      applyFontSize((state.fontSize || 12.5) - 1);
+      showToast(`🔡 Font size: ${state.fontSize}px`, 'info', 1400);
+      return;
+    }
+    if (ctrl && !shift && e.key === '0') {
+      e.preventDefault();
+      applyFontSize(12.5);
+      showToast('↺ Font size reset: 12.5px', 'info', 1400);
+      return;
     }
     if (key === 'escape') {
       const settingsDrawer = $('settingsDrawer');
@@ -837,6 +913,7 @@ function generateForTranscript(badgeEl) {
 const activeCards = new Map();
 
 async function addQACard(question) {
+  state.streamScrollPaused = false;
   state.messageCount++;
   const requestId = `req-${state.messageCount}-${Date.now()}`;
   const timestamp = getTimestamp();
@@ -941,7 +1018,7 @@ function handleAIChunk({ requestId, chunk, fullText }) {
       cardData.rafScheduled = false;
       if (activeCards.has(requestId)) {
         answerEl.innerHTML = formatAnswer(cardData.fullText) + '<span class="cursor-blink"></span>';
-        if (state.autoScroll) els.answersFeed.scrollTop = els.answersFeed.scrollHeight;
+        autoFollowAnswers();
       }
     });
   }
@@ -955,7 +1032,7 @@ function handleAIDone({ requestId, fullText }) {
   answerEl.innerHTML = formatAnswer(fullText);
   state.lastAnswer = fullText;
   activeCards.delete(requestId);
-  if (state.autoScroll) els.answersFeed.scrollTop = els.answersFeed.scrollHeight;
+  autoFollowAnswers();
 }
 
 function handleAIError({ requestId, error }) {
@@ -1067,7 +1144,7 @@ async function streamText(el, text) {
   for (let i = 0; i < parts.length; i++) {
     displayed += parts[i];
     el.innerHTML = displayed + '<span class="cursor-blink"></span>';
-    if (state.autoScroll) els.answersFeed.scrollTop = els.answersFeed.scrollHeight;
+    autoFollowAnswers();
     const delay = parts[i].startsWith('<') ? 1 : (6 + Math.random() * 8);
     await sleep(delay);
   }
@@ -1185,6 +1262,7 @@ async function analyzeScreen(freshMode = true) {
     return;
   }
   state.isAnalyzing = true;
+  state.streamScrollPaused = false;
 
   state.messageCount++;
   const requestId = `req-${state.messageCount}-${Date.now()}`;
@@ -1324,7 +1402,7 @@ async function analyzeScreen(freshMode = true) {
       if (!fullText) answerEl.innerHTML = '';
       fullText += chunk;
       answerEl.innerHTML = formatAnswer(fullText) + '<span class="cursor-blink"></span>';
-      if (state.autoScroll) els.answersFeed.scrollTop = els.answersFeed.scrollHeight;
+      autoFollowAnswers();
     };
 
     const onStatus = (msg) => {

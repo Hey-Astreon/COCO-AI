@@ -136,14 +136,78 @@ let activeRequestId = null;
 let activeStreamCleanup = null;
 let cerebrasBlockedUntil = 0; // Cooldown when Cerebras returns 402/401/403 so Groq handles directly at <200ms
 
-function createWindow() {
-  const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
+function getBoundsFilePath() {
+  return path.join(app.getPath('userData'), 'window-bounds.json');
+}
 
-  mainWindow = new BrowserWindow({
+function loadSavedBounds() {
+  const workArea = screen.getPrimaryDisplay().workArea;
+  const fallback = {
     width: 850,
     height: 720,
-    x: screenW - 870,
-    y: 20,
+    x: workArea.x + Math.max(0, workArea.width - 870),
+    y: workArea.y + 20,
+  };
+  try {
+    const fs = require('fs');
+    const file = getBoundsFilePath();
+    if (!fs.existsSync(file)) return fallback;
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (
+      typeof saved.width !== 'number' ||
+      typeof saved.height !== 'number' ||
+      typeof saved.x !== 'number' ||
+      typeof saved.y !== 'number'
+    ) {
+      return fallback;
+    }
+    const displayArea = screen.getDisplayMatching(saved).workArea;
+    const width = Math.max(520, Math.min(saved.width, displayArea.width));
+    const height = Math.max(360, Math.min(saved.height, displayArea.height));
+    const x = Math.max(displayArea.x, Math.min(saved.x, displayArea.x + displayArea.width - 120));
+    const y = Math.max(displayArea.y, Math.min(saved.y, displayArea.y + displayArea.height - 80));
+    return { width, height, x, y };
+  } catch (_) {
+    return fallback;
+  }
+}
+
+let boundsSaveTimer = null;
+function scheduleSaveBounds() {
+  clearTimeout(boundsSaveTimer);
+  boundsSaveTimer = setTimeout(() => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized() || mainWindow.isMinimized()) return;
+    try {
+      const fs = require('fs');
+      const b = mainWindow.getBounds();
+      let prevWidth = 850;
+      const file = getBoundsFilePath();
+      if (fs.existsSync(file)) {
+        try {
+          const prev = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (typeof prev.width === 'number' && prev.width >= 700) prevWidth = prev.width;
+        } catch (_) {}
+      }
+      // Preserve Full-mode width if currently in Compact (580px) stealth mode
+      const toSave = {
+        x: b.x,
+        y: b.y,
+        width: b.width >= 700 ? b.width : prevWidth,
+        height: b.height,
+      };
+      fs.writeFileSync(file, JSON.stringify(toSave), 'utf8');
+    } catch (_) {}
+  }, 300);
+}
+
+function createWindow() {
+  const initialBounds = loadSavedBounds();
+
+  mainWindow = new BrowserWindow({
+    width: initialBounds.width,
+    height: initialBounds.height,
+    x: initialBounds.x,
+    y: initialBounds.y,
     transparent: true,
     frame: false,
     alwaysOnTop: true,
@@ -181,7 +245,11 @@ function createWindow() {
     mainWindow.setContentProtection(true);
   });
 
+  mainWindow.on('moved', scheduleSaveBounds);
+  mainWindow.on('resized', scheduleSaveBounds);
+
   mainWindow.on('closed', () => {
+    clearTimeout(boundsSaveTimer);
     mainWindow = null;
   });
 }
@@ -678,20 +746,33 @@ app.whenReady().then(() => {
     }
   });
 
+  globalShortcut.register('Alt+Up', () => {
+    if (mainWindow) {
+      const workArea = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+      const [winW] = mainWindow.getSize();
+      const targetX = Math.round(workArea.x + (workArea.width - winW) / 2);
+      const targetY = workArea.y + 12;
+      mainWindow.setPosition(targetX, targetY);
+      scheduleSaveBounds();
+    }
+  });
+
   globalShortcut.register('Alt+Left', () => {
     if (mainWindow) {
       const bounds = mainWindow.getBounds();
-      const { width: screenW } = screen.getPrimaryDisplay().workAreaSize;
-      if (bounds.x > screenW / 2) mainWindow.setPosition(20, bounds.y);
+      const workArea = screen.getDisplayMatching(bounds).workArea;
+      mainWindow.setPosition(workArea.x + 20, bounds.y);
+      scheduleSaveBounds();
     }
   });
 
   globalShortcut.register('Alt+Right', () => {
     if (mainWindow) {
       const bounds = mainWindow.getBounds();
-      const { width: screenW } = screen.getPrimaryDisplay().workAreaSize;
+      const workArea = screen.getDisplayMatching(bounds).workArea;
       const [winW] = mainWindow.getSize();
-      if (bounds.x < screenW / 2) mainWindow.setPosition(screenW - winW - 20, bounds.y);
+      mainWindow.setPosition(workArea.x + workArea.width - winW - 20, bounds.y);
+      scheduleSaveBounds();
     }
   });
 

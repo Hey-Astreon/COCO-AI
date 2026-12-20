@@ -79,7 +79,7 @@ export function Footer() {
               rel="noopener noreferrer"
               className="font-medium text-foreground underline-offset-4 transition-colors duration-300 ease-premium hover:underline"
             >
-              Silenttears-cloud
+              Ayushi507
             </a>
             .
           </p>

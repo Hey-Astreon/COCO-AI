@@ -7,7 +7,7 @@ import { AboutTimeline } from "./about-timeline";
 import { PrivacyAuditWidget } from "./privacy-audit-widget";
 
 const ROUSHAN_GITHUB = "https://github.com/Hey-Astreon";
-const AYUSHI_GITHUB = "https://github.com/Silenttears-cloud";
+const AYUSHI_GITHUB = "https://github.com/Ayushi507";
 const ROUSHAN_PORTFOLIO = "https://Astreon.me";
 const AYUSHI_PORTFOLIO = "https://Ayushiraj.me";
 const COCO_REPO = "https://github.com/Hey-Astreon/COCO-AI";
@@ -107,7 +107,7 @@ SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
             <DeveloperCard
               name="Ayushi Raj"
               role="Co-Developer & UX Lead"
-              handle="Silenttears-cloud"
+              handle="Ayushi507"
               githubUrl={AYUSHI_GITHUB}
               portfolioUrl={AYUSHI_PORTFOLIO}
               portfolioDomain="Ayushiraj.me"

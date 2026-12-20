@@ -31,6 +31,9 @@
   --gradient-answer: linear-gradient(135deg, rgba(157, 78, 221, 0.16), rgba(123, 44, 191, 0.06));
   --gradient-question: linear-gradient(135deg, rgba(0, 245, 212, 0.14), rgba(0, 176, 155, 0.04));
 
+  /* Typography */
+  --answer-font-size: 12.5px;
+
   /* Text */
   --text-primary: rgba(255, 255, 255, 0.96);
   --text-secondary: rgba(255, 255, 255, 0.68);
@@ -717,14 +720,14 @@ body.tab-transcript .panel-answers { display: none; }
 }
 
 .qa-a-text {
-  font-size: 12.5px;
+  font-size: var(--answer-font-size, 12.5px);
   color: var(--text-primary);
   line-height: 1.65;
 }
 .qa-a-text strong { color: white; font-weight: 600; }
 .qa-a-text code {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 11.5px;
+  font-size: calc(var(--answer-font-size, 12.5px) - 1px);
   background: rgba(255,255,255,0.08);
   border: 1px solid rgba(255,255,255,0.08);
   border-radius: 3px;
