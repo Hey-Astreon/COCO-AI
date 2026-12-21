@@ -7,6 +7,7 @@ import {
   createRootRouteWithContext,
   useLocation,
   useRouter,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { ArrowLeft, Compass, Home, RefreshCcw } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -50,16 +51,22 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error("[Router Error]", error);
   const router = useRouter();
+  const message =
+    error instanceof Error && error.message
+      ? error.message
+      : typeof error === "string" && error
+        ? error
+        : "Something went wrong on our end.";
 
   return (
     <StateScreen
       variant="card"
       icon={RefreshCcw}
       title="This page didn't load"
-      description={error?.message || "Something went wrong on our end."}
+      description={message}
       actions={
         <>
           <Magnetic strength={6}>
