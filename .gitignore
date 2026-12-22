@@ -7,3 +7,6 @@ dist/
 .env
 .env*.local
 runtime-keys.json
+Coco_AI_Book.html
+build_full_book.js
+Coco_AI_Engineering_Masterclass.pdf
