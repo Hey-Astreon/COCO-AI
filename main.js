@@ -27,6 +27,41 @@ require('dns').setDefaultResultOrder('ipv4first');
 
 const { app, BrowserWindow, globalShortcut, ipcMain, screen, desktopCapturer, shell } = require('electron');
 const path = require('path');
+const { fileURLToPath } = require('url');
+
+const ALLOWED_PERMISSIONS = new Set(['media', 'display-capture', 'audioCapture', 'clipboard-read', 'clipboard-sanitized-write']);
+const APP_INDEX_PATH = path.resolve(__dirname, 'index.html');
+
+function isTrustedMainSender(event) {
+  return Boolean(event && mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+}
+
+function isLocalIndexUrl(urlStr) {
+  if (typeof urlStr !== 'string' || !urlStr.startsWith('file:')) return false;
+  try {
+    const resolved = path.resolve(fileURLToPath(urlStr));
+    return process.platform === 'win32'
+      ? resolved.toLowerCase() === APP_INDEX_PATH.toLowerCase()
+      : resolved === APP_INDEX_PATH;
+  } catch (_) {
+    return false;
+  }
+}
+
+function isAllowedExternalUrl(urlStr) {
+  if (typeof urlStr !== 'string') return false;
+  try {
+    const parsed = new URL(urlStr);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch (_) {
+    return false;
+  }
+}
+
+function clampFinite(val, min, max, fallback) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.max(min, Math.min(max, val));
+}
 
 // ─── Auto-Updater (only in packaged builds) ──────────────────
 let autoUpdater = null;
@@ -222,8 +257,23 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       backgroundThrottling: false,
     }
+  });
+
+  // ─── Navigation, Popup & Permission Guards ──────────────────
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    if (!isLocalIndexUrl(navigationUrl)) {
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  mainWindow.webContents.session.setPermissionRequestHandler((webContents, permission, callback) => {
+    const isMain = Boolean(mainWindow && !mainWindow.isDestroyed() && webContents === mainWindow.webContents);
+    callback(isMain && ALLOWED_PERMISSIONS.has(permission));
   });
 
   // ─── Stealth: Content Protection BEFORE loading content ──────
@@ -286,11 +336,13 @@ ipcMain.on('toggle-window', () => {
 });
 
 ipcMain.on('set-opacity', (event, opacity) => {
-  if (mainWindow) mainWindow.setOpacity(opacity);
+  if (!isTrustedMainSender(event)) return;
+  const safeOpacity = clampFinite(Number(opacity), 0.15, 1.0, null);
+  if (safeOpacity !== null) mainWindow.setOpacity(safeOpacity);
 });
 
 ipcMain.on('move-to-edge', (event, edge) => {
-  if (!mainWindow) return;
+  if (!isTrustedMainSender(event)) return;
   const { width: screenW, height: screenH } = screen.getPrimaryDisplay().workAreaSize;
   const [winW, winH] = mainWindow.getSize();
   switch (edge) {
@@ -307,16 +359,18 @@ ipcMain.on('move-to-edge', (event, edge) => {
 });
 
 // ─── Stealth Mode: Window Resize ──────────────────────────────
-ipcMain.on('set-window-size', (event, { width, height }) => {
-  if (!mainWindow) return;
+ipcMain.on('set-window-size', (event, size) => {
+  if (!isTrustedMainSender(event) || !size || typeof size !== 'object') return;
   const bounds = mainWindow.getBounds();
+  const safeWidth = Math.round(clampFinite(size.width, 200, 4096, bounds.width));
+  const safeHeight = Math.round(clampFinite(size.height, 200, 4096, bounds.height));
   const { width: screenW } = screen.getPrimaryDisplay().workAreaSize;
   // Re-anchor to whichever edge is closer
   const centerX = bounds.x + bounds.width / 2;
   let newX;
   if (centerX > screenW / 2) {
     // Right-anchored: keep right edge in place
-    newX = bounds.x + bounds.width - width;
+    newX = bounds.x + bounds.width - safeWidth;
   } else {
     // Left-anchored: keep left edge in place
     newX = bounds.x;
@@ -324,14 +378,14 @@ ipcMain.on('set-window-size', (event, { width, height }) => {
   mainWindow.setBounds({
     x: Math.max(0, newX),
     y: bounds.y,
-    width,
-    height: height || bounds.height
+    width: safeWidth,
+    height: safeHeight,
   });
 });
 
 // ─── Stealth Mode: Click-Through (Ghost) ──────────────────────
 ipcMain.on('set-clickthrough', (event, enabled) => {
-  if (!mainWindow) return;
+  if (!isTrustedMainSender(event)) return;
   if (enabled) {
     mainWindow.setIgnoreMouseEvents(true, { forward: true });
   } else {
@@ -345,7 +399,10 @@ ipcMain.on('set-clickthrough', (event, enabled) => {
 
 ipcMain.handle('get-app-version', () => app.getVersion());
 
-ipcMain.handle('get-api-keys', () => {
+ipcMain.handle('get-api-keys', (event) => {
+  if (!isTrustedMainSender(event)) {
+    return { cerebras: '', deepgram: '', gemini: '', nvidia: '', groq: '' };
+  }
   return {
     cerebras: process.env.CEREBRAS_API_KEY || '',
     deepgram: process.env.DEEPGRAM_API_KEY || '',
@@ -356,8 +413,9 @@ ipcMain.handle('get-api-keys', () => {
 });
 
 ipcMain.on('open-external', (event, url) => {
-  if (url && typeof url === 'string') {
-    shell.openExternal(url);
+  if (!isTrustedMainSender(event)) return;
+  if (isAllowedExternalUrl(url)) {
+    shell.openExternal(new URL(url).toString());
   }
 });
 
@@ -710,7 +768,8 @@ app.whenReady().then(() => {
   }
 
   // ─── IPC: Force install update now ─────────────────────────
-  ipcMain.on('install-update-now', () => {
+  ipcMain.on('install-update-now', (event) => {
+    if (!isTrustedMainSender(event)) return;
     if (autoUpdater) {
       autoUpdater.quitAndInstall(false, true);
     }

@@ -1,4 +1,4 @@
-# ═══════════════════════════════════════════════════════════════════
+﻿# ═══════════════════════════════════════════════════════════════════
 # Coco AI — 1-Click Global Auto-Release Publisher (PowerShell v3.0)
 # ═══════════════════════════════════════════════════════════════════
 $ErrorActionPreference = 'Stop'
@@ -61,11 +61,30 @@ while ($allTags -contains $tag) {
 
 Write-Host "Target Release Version: $tag" -ForegroundColor Green
 
-# 2. Stage & Commit
+# 2. Stage & Commit (explicit release files only — never blind git add .)
 Write-Host ""
-Write-Host "[2/6] Staging files and creating git commit..." -ForegroundColor Cyan
-git add . 2>&1 | Out-Null
-git commit -m "release: $tag - Global auto-update release" 2>&1 | Out-Null
+Write-Host "[2/6] Staging release version files and creating git commit..." -ForegroundColor Cyan
+$releaseFiles = @("package.json")
+if (Test-Path (Join-Path $PSScriptRoot "package-lock.json")) {
+    $releaseFiles += "package-lock.json"
+}
+git add -- @releaseFiles 2>&1 | Out-Null
+$stagedFiles = @(git diff --cached --name-only)
+$forbiddenStaged = $stagedFiles | Where-Object {
+    ($_ -match '(^|/)\.env($|\.)' -and $_ -notmatch '\.(example|sample|template)$') -or
+    ($_ -match '(^|/)runtime-keys\.json$') -or
+    ($_ -match '(^|/)FOUNDERS_NOTES\.md$')
+}
+if ($forbiddenStaged) {
+    Write-Error ("Forbidden secret/local file(s) staged: " + ($forbiddenStaged -join ", "))
+    exit 1
+}
+git diff --cached --quiet
+if ($LASTEXITCODE -ne 0) {
+    git commit -m "release: $tag - Global auto-update release" 2>&1 | Out-Null
+} else {
+    Write-Host "No package version file changes to commit; tagging current HEAD." -ForegroundColor Yellow
+}
 
 # 3. Create Local Tag
 Write-Host ""

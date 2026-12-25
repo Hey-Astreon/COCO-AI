@@ -495,7 +495,7 @@ async function initModelSelector() {
               div.className = 'custom-option deprecated';
               div.dataset.value = modelId;
               div.title = `⚠️ ${modelId} is deprecated and will be removed soon. Do not use.`;
-              div.innerHTML = `<span style="text-decoration:line-through;opacity:0.45">${emoji} ${modelId}</span> <span class="deprecated-badge">⚠️ Deprecated</span>`;
+              div.innerHTML = `<span style="text-decoration:line-through;opacity:0.45">${emoji} ${escHtml(modelId)}</span> <span class="deprecated-badge">⚠️ Deprecated</span>`;
               // Block selection entirely
               div.onclick = (e) => {
                 e.stopPropagation();

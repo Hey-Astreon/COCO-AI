@@ -5,6 +5,13 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
+function subscribeIpc(channel, callback) {
+  if (typeof callback !== 'function') return () => {};
+  const listener = (_event, ...args) => callback(...args);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
 contextBridge.exposeInMainWorld('electronAPI', {
   // ─── Window Management ────────────────────────────────────────
   minimizeApp: () => ipcRenderer.send('minimize-app'),
@@ -20,9 +27,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ─── Stealth Mode Controls ───────────────────────────────────
   setWindowSize: (width, height) => ipcRenderer.send('set-window-size', { width, height }),
   setClickthrough: (enabled) => ipcRenderer.send('set-clickthrough', enabled),
-  onCycleStealth: (callback) => {
-    ipcRenderer.on('cycle-stealth', () => callback());
-  },
+  onCycleStealth: (callback) => subscribeIpc('cycle-stealth', () => callback()),
 
   // ─── API Keys & Metadata ──────────────────────────────────────
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
@@ -38,47 +43,27 @@ contextBridge.exposeInMainWorld('electronAPI', {
   abortAI: () => {
     ipcRenderer.send('ai-stream-abort');
   },
-  onAIChunk: (callback) => {
-    ipcRenderer.on('ai-stream-chunk', (event, data) => callback(data));
-  },
-  onAIDone: (callback) => {
-    ipcRenderer.on('ai-stream-done', (event, data) => callback(data));
-  },
-  onAIError: (callback) => {
-    ipcRenderer.on('ai-stream-error', (event, data) => callback(data));
-  },
-  onAIAborted: (callback) => {
-    ipcRenderer.on('ai-stream-aborted', (event, data) => callback(data));
-  },
-  onAIFallback: (callback) => {
-    ipcRenderer.on('ai-stream-fallback', (event, data) => callback(data));
-  },
+  onAIChunk: (callback) => subscribeIpc('ai-stream-chunk', (data) => callback(data)),
+  onAIDone: (callback) => subscribeIpc('ai-stream-done', (data) => callback(data)),
+  onAIError: (callback) => subscribeIpc('ai-stream-error', (data) => callback(data)),
+  onAIAborted: (callback) => subscribeIpc('ai-stream-aborted', (data) => callback(data)),
+  onAIFallback: (callback) => subscribeIpc('ai-stream-fallback', (data) => callback(data)),
 
   // ─── Events from Main Process ─────────────────────────────────
   // Ctrl+Shift+A: Fresh single-shot analyze (always clears buffer)
-  onAnalyzeScreenFresh: (callback) => {
-    ipcRenderer.on('analyze-screen-fresh', () => callback());
-  },
+  onAnalyzeScreenFresh: (callback) => subscribeIpc('analyze-screen-fresh', () => callback()),
   // Ctrl+Shift+S: Add screenshot to current problem (multi-screenshot mode)
-  onAnalyzeScreenAdd: (callback) => {
-    ipcRenderer.on('analyze-screen-add', () => callback());
-  },
+  onAnalyzeScreenAdd: (callback) => subscribeIpc('analyze-screen-add', () => callback()),
   captureScreen: () => ipcRenderer.invoke('capture-screen'),
   getSystemAudioSourceId: () => ipcRenderer.invoke('get-system-audio-source-id'),
 
   // ─── Auto-Update ──────────────────────────────────────────────
-  onUpdateAvailable: (callback) => {
-    ipcRenderer.on('update-available', (event, version) => callback(version));
-  },
-  onUpdateDownloaded: (callback) => {
-    ipcRenderer.on('update-downloaded', (event, version) => callback(version));
-  },
+  onUpdateAvailable: (callback) => subscribeIpc('update-available', (version) => callback(version)),
+  onUpdateDownloaded: (callback) => subscribeIpc('update-downloaded', (version) => callback(version)),
   installUpdateNow: () => ipcRenderer.send('install-update-now'),
 
   // ─── Auth Sync ────────────────────────────────────────────────
-  onAuthSynced: (callback) => {
-    ipcRenderer.on('auth-session-synced', (event, sessionData) => callback(sessionData));
-  },
+  onAuthSynced: (callback) => subscribeIpc('auth-session-synced', (sessionData) => callback(sessionData)),
 
   // ─── Identify ─────────────────────────────────────────────────
   isElectron: true,
