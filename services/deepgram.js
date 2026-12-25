@@ -25,8 +25,10 @@
  * then streams it to Deepgram's WebSocket API for real-time STT.
  */
 class DeepgramService {
-  constructor(apiKey) {
+  constructor(apiKey, options = {}) {
     this.apiKey = apiKey;
+    this.authMode = options && options.authMode === 'bearer' ? 'bearer' : 'token';
+    this.tokenProvider = options && typeof options.tokenProvider === 'function' ? options.tokenProvider : null;
     this.ws = null;
     this.mediaRecorder = null;
     this.mediaStream = null;
@@ -59,6 +61,13 @@ class DeepgramService {
     // Dynamic Context for custom vocabulary boosting (named resumeText so it never shadows resume() method!)
     this.resumeText = '';
     this.jobDescription = '';
+  }
+
+  setAuthToken(token, authMode) {
+    this.apiKey = token || '';
+    if (authMode === 'bearer' || authMode === 'token') {
+      this.authMode = authMode;
+    }
   }
 
   /**
@@ -381,7 +390,8 @@ class DeepgramService {
 
     const wsUrl = `wss://api.deepgram.com/v1/listen?${params.toString()}`;
 
-    const ws = new WebSocket(wsUrl, ['token', this.apiKey]);
+    const subprotocol = this.authMode === 'bearer' ? 'bearer' : 'token';
+    const ws = new WebSocket(wsUrl, [subprotocol, this.apiKey]);
     this.ws = ws;
 
     ws.onopen = () => {
@@ -417,7 +427,23 @@ class DeepgramService {
         const delay = Math.min(600 * this.reconnectAttempts, 3000); // 600ms, 1.2s, 1.8s... up to 3s
         console.log(`[Deepgram] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnects})...`);
         this._setStatus('connecting');
-        setTimeout(() => {
+        setTimeout(async () => {
+          if (this.ws !== ws || this._manualStop) return;
+          if (this.tokenProvider) {
+            try {
+              const freshToken = await this.tokenProvider();
+              if (!freshToken || typeof freshToken !== 'string') {
+                throw new Error('Could not refresh audio session token.');
+              }
+              this.apiKey = freshToken;
+            } catch (err) {
+              if (this.ws === ws && !this._manualStop) {
+                this._setStatus('error');
+                if (this.onError) this.onError(err);
+              }
+              return;
+            }
+          }
           if (this.ws === ws && !this._manualStop) this._connectWebSocket();
         }, delay);
       } else {

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Menu, X, LogOut, User } from "lucide-react";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { toast } from "sonner";
 import logo from "@/assets/coco_logo_nobg.webp";
 import { ThemeToggle } from "./theme-toggle";
-import { useAuth } from "@/lib/auth-context";
+import { issueDesktopAuthCode, launchDesktopAuthSync, useAuth } from "@/lib/auth-context";
 import { usePageProgress } from "@/lib/use-page-progress";
 
 type PageHref = "/about" | "/contact";
@@ -67,7 +68,7 @@ function handleNavClick(link: NavLink, navigate: ReturnType<typeof useNavigate>)
 }
 
 export function Navbar() {
-  const { user, profile, loading, signOut } = useAuth();
+  const { user, session, profile, loading, signOut } = useAuth();
   const navigate = useNavigate();
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -288,18 +289,14 @@ export function Navbar() {
                   <button
                     onClick={async () => {
                       setUserMenuOpen(false);
-                      const payload = {
-                        user: { id: user.id, email: user.email },
-                        profile: profile || { subscription_tier: "free" },
-                      };
-                      const jsonStr = JSON.stringify(payload);
-                      try {
-                        await navigator.clipboard.writeText(jsonStr);
-                      } catch (err) {
-                        console.error(err);
+                      const syncRes = await launchDesktopAuthSync(session);
+                      if (syncRes.ok) {
+                        toast.success("Opening CocoAI Desktop App! Check your desktop window.");
+                      } else {
+                        toast.error(
+                          syncRes.error || "Could not launch CocoAI Desktop sign-in.",
+                        );
                       }
-                      window.location.href = `cocoai://auth?session=${encodeURIComponent(jsonStr)}`;
-                      alert("🚀 Opening CocoAI Desktop App! Check your CocoAI desktop window.");
                     }}
                     className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-violet-400 transition-colors hover:bg-accent hover:text-violet-300"
                   >
@@ -309,26 +306,26 @@ export function Navbar() {
                   <button
                     onClick={async () => {
                       setUserMenuOpen(false);
-                      const payload = {
-                        user: { id: user.id, email: user.email },
-                        profile: profile || { subscription_tier: "free" },
-                      };
-                      const jsonStr = JSON.stringify(payload);
+                      const issued = await issueDesktopAuthCode(session);
+                      if (!issued.code) {
+                        toast.error(
+                          issued.error || "Could not generate a desktop sign-in code.",
+                        );
+                        return;
+                      }
                       try {
-                        await navigator.clipboard.writeText(jsonStr);
-                        alert(
-                          "🔑 Desktop Auth Key copied to your clipboard! Open CocoAI Desktop App and click 'Paste Desktop Auth Key'.",
+                        await navigator.clipboard.writeText(issued.code);
+                        toast.success(
+                          `One-time sign-in code copied (expires in ${issued.expiresIn ?? 60}s). Paste it in CocoAI Desktop.`,
                         );
                       } catch (err) {
-                        alert(
-                          "Failed to copy key: " +
-                            (err instanceof Error ? err.message : String(err)),
-                        );
+                        console.warn("[Navbar] Clipboard copy failed:", err);
+                        toast.error("Could not copy the sign-in code to your clipboard.");
                       }
                     }}
                     className="mt-0.5 flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-pink-400 transition-colors hover:bg-accent hover:text-pink-300"
                   >
-                    🔑 Copy Desktop Auth Key
+                    🔑 Copy Desktop Auth Code
                   </button>
 
                   <button

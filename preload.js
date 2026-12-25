@@ -36,9 +36,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openExternal: (url) => ipcRenderer.send('open-external', url),
 
 
-  // ─── Text AI (Streaming: Cerebras → Groq → Gemini) ────────────
-  streamAI: (question, model, context, requestId, keys) => {
-    ipcRenderer.send('ai-stream-request', { question, model, context, requestId, keys });
+  // ─── Text / Vision AI (Broker SSE or local fallback) ──────────
+  streamAI: (question, model, context, requestId, keys, options) => {
+    const payload = { question, model, context, requestId, keys };
+    if (options && typeof options === 'object') {
+      if (options.mode) payload.mode = options.mode;
+      if (Array.isArray(options.images)) payload.images = options.images;
+    }
+    ipcRenderer.send('ai-stream-request', payload);
   },
   abortAI: () => {
     ipcRenderer.send('ai-stream-abort');
@@ -62,8 +67,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onUpdateDownloaded: (callback) => subscribeIpc('update-downloaded', (version) => callback(version)),
   installUpdateNow: () => ipcRenderer.send('install-update-now'),
 
-  // ─── Auth Sync ────────────────────────────────────────────────
+  // ─── Auth Sync & Token Broker (Phase B) ───────────────────────
   onAuthSynced: (callback) => subscribeIpc('auth-session-synced', (sessionData) => callback(sessionData)),
+  brokerGetStatus: () => ipcRenderer.invoke('broker-get-status'),
+  brokerRefreshProfile: () => ipcRenderer.invoke('broker-refresh-profile'),
+  brokerRequestDeepgramToken: () => ipcRenderer.invoke('broker-request-deepgram-token'),
+  brokerExchangeCode: (code) => ipcRenderer.invoke('broker-exchange-code', code),
+  brokerSignOut: () => ipcRenderer.invoke('broker-sign-out'),
 
   // ─── Identify ─────────────────────────────────────────────────
   isElectron: true,

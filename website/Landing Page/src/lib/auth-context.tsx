@@ -1,6 +1,81 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
+
+const SUPABASE_FUNCTIONS_BASE = (
+  (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_URL) ||
+  "https://csntdpytzqcwceikdfyz.supabase.co"
+).replace(/\/+$/, "");
+
+export async function issueDesktopAuthCode(
+  session: Session | null,
+): Promise<{ code?: string; expiresIn?: number; error?: string }> {
+  if (!session?.access_token || !session?.refresh_token) {
+    return { error: "Please sign in again to connect CocoAI Desktop." };
+  }
+
+  try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session.access_token}`,
+    };
+    const pubKey =
+      typeof import.meta !== "undefined"
+        ? import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY ||
+          import.meta.env?.VITE_SUPABASE_ANON_KEY
+        : undefined;
+    if (pubKey) headers.apikey = pubKey;
+
+    const res = await fetch(`${SUPABASE_FUNCTIONS_BASE}/functions/v1/session-exchange`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        action: "issue",
+        refresh_token: session.refresh_token,
+      }),
+    });
+
+    const data = (await res.json().catch(() => null)) as {
+      code?: unknown;
+      expires_in?: unknown;
+      error?: unknown;
+    } | null;
+
+    if (!res.ok || typeof data?.code !== "string" || data.code.length < 32) {
+      const msg =
+        typeof data?.error === "string" && data.error.trim()
+          ? data.error.trim()
+          : "Could not issue a desktop sign-in code. Please try again.";
+      console.warn("[Auth] session-exchange issue failed:", res.status);
+      return { error: msg };
+    }
+
+    return {
+      code: data.code,
+      expiresIn: typeof data.expires_in === "number" ? data.expires_in : 60,
+    };
+  } catch (err) {
+    console.warn("[Auth] session-exchange request failed:", err);
+    return { error: "Network error while connecting CocoAI Desktop. Please try again." };
+  }
+}
+
+export async function launchDesktopAuthSync(
+  session: Session | null,
+): Promise<{ ok: boolean; error?: string }> {
+  const issued = await issueDesktopAuthCode(session);
+  if (!issued.code) {
+    return { ok: false, error: issued.error };
+  }
+  if (typeof navigator !== "undefined" && navigator.clipboard) {
+    await navigator.clipboard.writeText(issued.code).catch(() => {});
+  }
+  if (typeof window !== "undefined") {
+    window.location.href = `cocoai://auth?code=${encodeURIComponent(issued.code)}`;
+  }
+  return { ok: true };
+}
 
 interface UserProfile {
   id: string;
@@ -50,39 +125,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error) {
         console.warn("[Auth] Profile fetch error:", error.message);
         return null;
-      }
-
-      // Automatically upgrade whitelisted developer accounts
-      const whitelistedDevs = ["playboxstation460@gmail.com", "ayushi29507@gmail.com"];
-      const userEmail = (data.email || "").toLowerCase().trim();
-
-      if (whitelistedDevs.includes(userEmail)) {
-        const devUpdate = {
-          subscription_tier: "developer" as const,
-          tokens_limit: 1500000,
-          tokens_remaining:
-            typeof data.tokens_remaining === "number" && data.tokens_remaining <= 1500000
-              ? data.tokens_remaining
-              : 1500000,
-          audio_minutes_limit: 2000,
-          audio_minutes_remaining:
-            typeof data.audio_minutes_remaining === "number" && data.audio_minutes_remaining <= 2000
-              ? data.audio_minutes_remaining
-              : 2000,
-        };
-
-        if (
-          data.subscription_tier !== "developer" ||
-          data.tokens_limit !== 1500000 ||
-          data.audio_minutes_limit !== 2000
-        ) {
-          await supabase.from("user_profiles").update(devUpdate).eq("id", userId);
-        }
-
-        return {
-          ...data,
-          ...devUpdate,
-        } as UserProfile;
       }
 
       return data as UserProfile;
@@ -138,24 +180,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (mounted) setProfile(p);
 
         // Auto-sync with CocoAI Desktop App — ONLY on a genuine new sign-in.
-        // Supabase fires SIGNED_IN on every page load/refresh for token refresh too.
-        // We guard against that by checking if a session already existed at startup.
+        // Uses short-lived single-use ?code= issued by session-exchange (never raw JSON).
         const isGenuineNewSignIn = _event === "SIGNED_IN" && !hadSessionOnInit;
         if (isGenuineNewSignIn && typeof window !== "undefined") {
-          // Mark that we've now processed this sign-in so subsequent refreshes are ignored
           hadSessionOnInit = true;
           try {
-            const payload = {
-              user: { id: s.user.id, email: s.user.email },
-              profile: p || { subscription_tier: "free" },
-            };
-            const jsonStr = JSON.stringify(payload);
-            if (navigator.clipboard) {
-              navigator.clipboard.writeText(jsonStr).catch(() => {});
+            const syncRes = await launchDesktopAuthSync(s);
+            if (!syncRes.ok && syncRes.error) {
+              toast.error(syncRes.error);
             }
-            window.location.href = `cocoai://auth?session=${encodeURIComponent(jsonStr)}`;
           } catch (e) {
             console.warn("[Auth] Auto-sync desktop error:", e);
+            toast.error("Could not sync sign-in to CocoAI Desktop. Use the menu to retry.");
           }
         }
       } else {

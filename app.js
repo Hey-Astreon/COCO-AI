@@ -31,7 +31,15 @@ const state = {
   screenshotBufferTimer: null, // Timer to auto-clear buffer after inactivity
   lastScreenshotCardId: null,  // Track the card to update with re-analysis
   isAnalyzing: false,          // Guard: prevent concurrent analyzeScreen() calls
+  // Token Broker Phase B state (never stores Supabase access_token/refresh_token in renderer)
+  brokerEnabled: false,
+  brokerLegacyAllowed: false,
+  brokerAuthenticated: false,
+  brokerUser: null,
+  brokerProfile: null,
 };
+
+const visionStreamCallbacks = new Map();
 
 // ─── DOM Refs ─────────────────────────────────────────────────
 const $ = id => document.getElementById(id);
@@ -91,15 +99,42 @@ document.addEventListener('DOMContentLoaded', async () => {
 // ─── Electron Bridge ──────────────────────────────────────────
 async function initElectronBridge() {
   if (window.electronAPI) {
-    // Get API keys from main process
-    try {
-      state.apiKeys = await window.electronAPI.getApiKeys();
-      console.log('✨ API keys loaded:', {
-        cerebras: state.apiKeys.cerebras ? '✅ Set' : '❌ Missing',
-        deepgram: state.apiKeys.deepgram ? '✅ Set' : '❌ Missing',
-      });
-    } catch (e) {
-      console.error('Failed to get API keys:', e);
+    // Load Token Broker status first (never returns access_token/refresh_token to renderer)
+    if (window.electronAPI.brokerGetStatus) {
+      try {
+        const status = await window.electronAPI.brokerGetStatus();
+        state.brokerEnabled = Boolean(status && status.enabled);
+        state.brokerLegacyAllowed = Boolean(status && status.legacySessionAllowed);
+        state.brokerAuthenticated = Boolean(status && status.authenticated);
+        state.brokerUser = status ? (status.user || null) : null;
+        state.brokerProfile = status ? (status.profile || null) : null;
+        if (state.brokerAuthenticated && window.electronAPI.brokerRefreshProfile) {
+          window.electronAPI.brokerRefreshProfile().then((refreshed) => {
+            if (refreshed && refreshed.ok && refreshed.authenticated) {
+              state.brokerUser = refreshed.user || state.brokerUser;
+              state.brokerProfile = refreshed.profile || state.brokerProfile;
+              updateDesktopAccountUI();
+            }
+          }).catch(() => {});
+        }
+      } catch (e) {
+        console.warn('[Broker] Failed to load status:', e);
+      }
+    }
+
+    // Get local fallback API keys from main process (returns empty when broker session is active)
+    if (!state.brokerAuthenticated) {
+      try {
+        state.apiKeys = await window.electronAPI.getApiKeys();
+        console.log('✨ API keys loaded:', {
+          cerebras: state.apiKeys.cerebras ? '✅ Set' : '❌ Missing',
+          deepgram: state.apiKeys.deepgram ? '✅ Set' : '❌ Missing',
+        });
+      } catch (e) {
+        console.error('Failed to get API keys:', e);
+      }
+    } else {
+      state.apiKeys = { cerebras: '', deepgram: '', gemini: '', nvidia: '', groq: '' };
     }
 
     if (window.electronAPI.getAppVersion) {
@@ -110,18 +145,38 @@ async function initElectronBridge() {
       } catch (_) {}
     }
 
-    // Listen for AI streaming events
+    // Listen for AI streaming events (route broker vision streams by requestId)
     window.electronAPI.onAIChunk((data) => {
+      const vision = data && visionStreamCallbacks.get(data.requestId);
+      if (vision) { vision.onChunk(data.chunk, data.fullText); return; }
       handleAIChunk(data);
     });
     window.electronAPI.onAIDone((data) => {
+      const vision = data && visionStreamCallbacks.get(data.requestId);
+      if (vision) {
+        visionStreamCallbacks.delete(data.requestId);
+        vision.resolve(data.fullText || '');
+        return;
+      }
       handleAIDone(data);
     });
     window.electronAPI.onAIError((data) => {
+      const vision = data && visionStreamCallbacks.get(data.requestId);
+      if (vision) {
+        visionStreamCallbacks.delete(data.requestId);
+        vision.reject(new Error((data && data.error) || 'Vision request failed.'));
+        return;
+      }
       handleAIError(data);
     });
     if (window.electronAPI.onAIAborted) {
       window.electronAPI.onAIAborted((data) => {
+        const vision = data && visionStreamCallbacks.get(data.requestId);
+        if (vision) {
+          visionStreamCallbacks.delete(data.requestId);
+          vision.reject(new Error('Vision request cancelled.'));
+          return;
+        }
         handleAIAborted(data);
       });
     }
@@ -183,26 +238,26 @@ async function initElectronBridge() {
   }
 }
 
-// ─── Deepgram Audio Service ────────────────────────────────────
-function initDeepgram() {
-  if (!state.apiKeys.deepgram) {
-    console.warn('[Deepgram] No API key — audio disabled');
-    updateStatus('idle', 'No API Key');
-    return;
+async function fetchBrokerDeepgramJwt() {
+  if (!window.electronAPI || !window.electronAPI.brokerRequestDeepgramToken) {
+    throw new Error('Audio token service unavailable.');
   }
-
-  // Load DeepgramService (it runs in the renderer since it uses MediaRecorder)
-  // The service file is loaded via script tag in index.html
-  if (typeof DeepgramService === 'undefined') {
-    console.warn('[Deepgram] DeepgramService not loaded');
-    return;
+  const res = await window.electronAPI.brokerRequestDeepgramToken();
+  if (!res || !res.ok || !res.access_token) {
+    throw new Error((res && res.error) || 'Unable to start audio session.');
   }
+  if (state.brokerProfile && Number.isFinite(res.remaining_minutes)) {
+    state.brokerProfile = { ...state.brokerProfile, audio_minutes_remaining: res.remaining_minutes };
+    updateDesktopAccountUI();
+  }
+  return res.access_token;
+}
 
-  state.deepgramService = new DeepgramService(state.apiKeys.deepgram);
-  state.deepgramService.setContext(state.resume, state.jobDescription);
+function attachDeepgramCallbacks(service) {
+  service.setContext(state.resume, state.jobDescription);
 
   // Handle transcription results — add to transcript feed & accumulate utterance
-  state.deepgramService.onTranscript = (text, isFinal, speaker, speechFinal) => {
+  service.onTranscript = (text, isFinal, speaker, speechFinal) => {
     if (isFinal) {
       // Final chunk — add to transcript feed
       addTranscriptEntry(speaker, text);
@@ -234,19 +289,19 @@ function initDeepgram() {
   // The utterance has already passed ALL Golden Layer guards inside deepgram.js
   // (_handleTranscript gates: 4-word minimum + trailing connector word check).
   // Do NOT call isQuestion() again here — it is pre-filtered at the source.
-  state.deepgramService.onUtteranceEnd = (fullUtterance) => {
+  service.onUtteranceEnd = (fullUtterance) => {
     // Utterance is already validated — fire AI immediately, no redundant re-check
     showToast('❓ Question detected — generating answer...', 'success');
     addQACard(fullUtterance);
   };
 
   // Live Audio Level Visualizer — updates 3 wave bars in header matching voice volume
-  state.deepgramService.onAudioLevel = (level) => {
+  service.onAudioLevel = (level) => {
     updateAudioLevelMeter(level);
   };
 
   // Handle status changes
-  state.deepgramService.onStatusChange = (status) => {
+  service.onStatusChange = (status) => {
     switch (status) {
       case 'connecting':
         updateStatus('connecting', 'Connecting...');
@@ -280,22 +335,51 @@ function initDeepgram() {
     }
   };
 
-  state.deepgramService.onWarning = (msg) => {
+  service.onWarning = (msg) => {
     showToast('⚠️ ' + msg, 'warning');
   };
 
   // Handle errors
-  state.deepgramService.onError = (err) => {
+  service.onError = (err) => {
     console.error('[Deepgram] Error:', err);
     let msg = err.message || 'Connection failed';
     if (msg.includes('Could not start audio source') || msg.includes('NotReadableError')) {
       msg = 'Microphone permission denied or device busy. Please check Windows Privacy Settings.';
     } else if (msg.includes('401') || msg.includes('Invalid credentials')) {
-      msg = 'Invalid Deepgram API Key. Please update your API Key in Settings ⚙️';
+      msg = state.brokerAuthenticated
+        ? 'Audio session expired. Click Mic to reconnect.'
+        : 'Invalid Deepgram API Key. Please update your API Key in Settings ⚙️';
     }
     showToast('🎙 Audio error: ' + msg, 'error');
   };
+}
 
+// ─── Deepgram Audio Service ────────────────────────────────────
+function initDeepgram() {
+  if (typeof DeepgramService === 'undefined') {
+    console.warn('[Deepgram] DeepgramService not loaded');
+    return;
+  }
+
+  if (state.brokerAuthenticated) {
+    // Broker mode requests a short-lived JWT on mic start/reconnect (never uses a master key).
+    state.deepgramService = new DeepgramService('', {
+      authMode: 'bearer',
+      tokenProvider: fetchBrokerDeepgramJwt,
+    });
+    attachDeepgramCallbacks(state.deepgramService);
+    updateStatus('idle', 'Ready');
+    return;
+  }
+
+  if (!state.apiKeys.deepgram) {
+    console.warn('[Deepgram] No API key — audio disabled');
+    updateStatus('idle', 'No API Key');
+    return;
+  }
+
+  state.deepgramService = new DeepgramService(state.apiKeys.deepgram, { authMode: 'token' });
+  attachDeepgramCallbacks(state.deepgramService);
   updateStatus('idle', 'Ready');
 }
 
@@ -858,7 +942,7 @@ function updateStealthButton(mode) {
 })();
 
 // ─── Mic Toggle ────────────────────────────────────────────────
-function toggleMic() {
+async function toggleMic() {
   const { profile, tier } = getUserTierAndProfile();
   if (tier !== 'developer' && profile.audio_minutes_remaining !== undefined && profile.audio_minutes_remaining <= 0) {
     showToast('⚠️ Audio transcription limit reached. Please upgrade your plan on website.', 'error', 4000);
@@ -866,7 +950,10 @@ function toggleMic() {
   }
 
   if (!state.deepgramService) {
-    showToast('🎙 Audio service not initialized. Check API key.', 'error');
+    initDeepgram();
+  }
+  if (!state.deepgramService) {
+    showToast('🎙 Audio service not initialized. Sign in or check API key.', 'error');
     return;
   }
 
@@ -874,6 +961,16 @@ function toggleMic() {
     state.deepgramService.pause();
     showToast('🔇 Audio capture paused', 'success');
   } else {
+    if (state.brokerAuthenticated) {
+      try {
+        const jwt = await fetchBrokerDeepgramJwt();
+        state.deepgramService.setAuthToken(jwt, 'bearer');
+      } catch (err) {
+        updateStatus('idle', 'Ready');
+        showToast('🎙 ' + (err.message || 'Unable to start audio session.'), 'error', 4500);
+        return;
+      }
+    }
     state.deepgramService.startMicrophone(state.audioMode);
     
     if (state.audioMode === 'interviewer') {
@@ -977,8 +1074,8 @@ async function addQACard(question) {
     fullText: '',
   });
 
-  // Send to AI via main process IPC (Cerebras → Groq → Gemini fallback handled in main.js)
-  if (window.electronAPI && (state.apiKeys.cerebras || state.apiKeys.groq || state.apiKeys.gemini)) {
+  // Send to AI via main process IPC (broker SSE when signed in, else local fallback)
+  if (window.electronAPI && (state.brokerAuthenticated || state.apiKeys.cerebras || state.apiKeys.groq || state.apiKeys.gemini)) {
     window.electronAPI.streamAI(
       question,
       state.currentModel,
@@ -988,11 +1085,13 @@ async function addQACard(question) {
         jobDescription: state.jobDescription
       },
       requestId,
-      {
-        cerebras: state.apiKeys.cerebras || '',
-        groq: state.apiKeys.groq || '',
-        gemini: state.apiKeys.gemini || '',
-      }
+      state.brokerAuthenticated
+        ? {}
+        : {
+            cerebras: state.apiKeys.cerebras || '',
+            groq: state.apiKeys.groq || '',
+            gemini: state.apiKeys.gemini || '',
+          }
     );
   } else {
     // Demo mode (no API keys at all or not in Electron)
@@ -1046,6 +1145,14 @@ function handleAIDone({ requestId, fullText }) {
   state.lastAnswer = fullText;
   activeCards.delete(requestId);
   autoFollowAnswers();
+  if (state.brokerAuthenticated && window.electronAPI && window.electronAPI.brokerRefreshProfile) {
+    window.electronAPI.brokerRefreshProfile().then((res) => {
+      if (res && res.ok && res.authenticated) {
+        state.brokerProfile = res.profile || state.brokerProfile;
+        updateDesktopAccountUI();
+      }
+    }).catch(() => {});
+  }
 }
 
 function handleAIError({ requestId, error }) {
@@ -1430,7 +1537,45 @@ async function analyzeScreen(freshMode = true) {
     // during streaming to add a 3rd screenshot to this same problem.
     const imagesToSend = [...state.screenshotBuffer];
 
-    // ── Primary: Gemini Vision ──
+    // ── Broker Vision Route (Phase B: never uses master keys when signed in) ──
+    if (state.brokerAuthenticated && window.electronAPI && window.electronAPI.streamAI) {
+      answerEl.innerHTML = `
+        <div class="thinking-dots"><span></span><span></span><span></span></div>
+        <span class="thinking-text">Solving screenshot via Coco AI Cloud...</span>
+      `;
+      const finalBrokerAns = await new Promise((resolve, reject) => {
+        visionStreamCallbacks.set(requestId, {
+          onChunk: (chunk) => onChunk(chunk),
+          resolve,
+          reject,
+        });
+        window.electronAPI.streamAI(prompt, '', {}, requestId, {}, { mode: 'vision', images: imagesToSend });
+      });
+      const trimmedBrokerAns = (finalBrokerAns || fullText || '').trim();
+      if (!trimmedBrokerAns) {
+        throw new Error('AI returned an empty response. Please retry.');
+      }
+      answerEl.innerHTML = formatAnswer(trimmedBrokerAns);
+      state.lastAnswer = trimmedBrokerAns;
+      state.screenshotBuffer = [];
+      state.lastScreenshotCardId = null;
+      if (state.screenshotBufferTimer) {
+        clearTimeout(state.screenshotBufferTimer);
+        state.screenshotBufferTimer = null;
+      }
+      if (window.electronAPI.brokerRefreshProfile) {
+        window.electronAPI.brokerRefreshProfile().then((res) => {
+          if (res && res.ok && res.authenticated) {
+            state.brokerProfile = res.profile || state.brokerProfile;
+            updateDesktopAccountUI();
+          }
+        }).catch(() => {});
+      }
+      showToast('✅ Problem solved!', 'success');
+      return;
+    }
+
+    // ── Primary: Gemini Vision (local fallback when not broker-authenticated) ──
     if (state.apiKeys.gemini) {
       answerEl.innerHTML = `
         <div class="thinking-dots"><span></span><span></span><span></span></div>
@@ -1886,7 +2031,7 @@ function saveSettings() {
     toggleSettings();
     
     // Sync Deepgram context and live audioMode switches mid-session
-    if (state.apiKeys.deepgram) {
+    if (state.brokerAuthenticated || state.apiKeys.deepgram) {
       const wasActive = state.micActive;
       const audioModeChanged = prevAudioMode !== audioMode;
 
@@ -2374,6 +2519,11 @@ function updateResumeDropZoneState() {
 // ─── Account & Auth Bridge ─────────────────────────────────────
 
 function getUserTierAndProfile() {
+  if (state.brokerAuthenticated && state.brokerUser) {
+    const profile = state.brokerProfile || {};
+    const tier = profile.subscription_tier || 'free';
+    return { session: { user: state.brokerUser, profile }, profile, tier };
+  }
   const rawSession = localStorage.getItem('cocoai_user_session');
   let session = null;
   try {
@@ -2389,9 +2539,33 @@ function getUserTierAndProfile() {
 if (window.electronAPI && window.electronAPI.onAuthSynced) {
   window.electronAPI.onAuthSynced((sessionData) => {
     try {
-      localStorage.setItem('cocoai_user_session', JSON.stringify(sessionData));
-      updateDesktopAccountUI();
-      showToast('🎉 Logged in to CocoAI Desktop!', 'success');
+      if (sessionData && sessionData.mode === 'broker' && sessionData.authenticated) {
+        state.brokerAuthenticated = true;
+        state.brokerUser = sessionData.user || null;
+        state.brokerProfile = sessionData.profile || null;
+        state.apiKeys = { cerebras: '', deepgram: '', gemini: '', nvidia: '', groq: '' };
+        localStorage.removeItem('cocoai_user_session');
+        initDeepgram();
+        updateDesktopAccountUI();
+        showToast('🎉 Logged in to CocoAI Desktop!', 'success');
+        return;
+      }
+      if (sessionData && sessionData.mode === 'broker-error') {
+        showToast('❌ ' + (sessionData.error || 'Sign-in code expired or invalid.'), 'error');
+        return;
+      }
+      if (sessionData && state.brokerEnabled && sessionData.authenticated === false && sessionData.mode === 'local') {
+        state.brokerAuthenticated = false;
+        state.brokerUser = null;
+        state.brokerProfile = null;
+        updateDesktopAccountUI();
+        return;
+      }
+      if (!state.brokerEnabled || state.brokerLegacyAllowed) {
+        localStorage.setItem('cocoai_user_session', JSON.stringify(sessionData));
+        updateDesktopAccountUI();
+        showToast('🎉 Logged in to CocoAI Desktop!', 'success');
+      }
     } catch (e) {
       console.error('Failed to save synced auth session:', e);
     }
@@ -2401,16 +2575,46 @@ if (window.electronAPI && window.electronAPI.onAuthSynced) {
 async function pasteAuthKeyFromClipboard() {
   try {
     const text = await navigator.clipboard.readText();
-    if (!text || !text.trim()) {
+    const trimmed = (text || '').trim();
+    if (!trimmed) {
       showToast('Clipboard is empty', 'error');
       return;
     }
+
+    // Phase B: Exchange single-use broker auth code via main process (never stores tokens in renderer).
+    if (
+      state.brokerEnabled &&
+      window.electronAPI &&
+      window.electronAPI.brokerExchangeCode &&
+      /^[A-Za-z0-9_-]{32,128}$/.test(trimmed)
+    ) {
+      const res = await window.electronAPI.brokerExchangeCode(trimmed);
+      if (res && res.ok) {
+        state.brokerAuthenticated = true;
+        state.brokerUser = res.user || null;
+        state.brokerProfile = res.profile || null;
+        state.apiKeys = { cerebras: '', deepgram: '', gemini: '', nvidia: '', groq: '' };
+        localStorage.removeItem('cocoai_user_session');
+        initDeepgram();
+        updateDesktopAccountUI();
+        showToast('🎉 Account linked to CocoAI Desktop!', 'success');
+      } else {
+        showToast('❌ ' + ((res && res.error) || 'Invalid or expired sign-in code.'), 'error');
+      }
+      return;
+    }
+
+    if (state.brokerEnabled && !state.brokerLegacyAllowed) {
+      showToast('❌ Paste a valid single-use Sign-In Code from the website.', 'error');
+      return;
+    }
+
     let data = null;
     try {
-      data = JSON.parse(text.trim());
+      data = JSON.parse(trimmed);
     } catch (e) {
       try {
-        data = JSON.parse(atob(text.trim()));
+        data = JSON.parse(atob(trimmed));
       } catch (err) {
         data = null;
       }
@@ -2466,13 +2670,7 @@ function updateDesktopAccountUI() {
     if (el) el.className = cls;
   };
 
-  const rawSession = localStorage.getItem('cocoai_user_session');
-  let session = null;
-  try {
-    session = rawSession ? JSON.parse(rawSession) : null;
-  } catch (e) {
-    session = null;
-  }
+  const { session } = getUserTierAndProfile();
 
   if (session && session.user) {
     const user = session.user;
@@ -2590,9 +2788,22 @@ function updateDesktopAccountUI() {
   }
 }
 
-function handleDesktopAuthAction(action) {
+async function handleDesktopAuthAction(action) {
   if (action === 'logout') {
+    if (state.deepgramService) {
+      state.deepgramService.stop();
+    }
+    if (window.electronAPI && window.electronAPI.brokerSignOut) {
+      try { await window.electronAPI.brokerSignOut(); } catch (_) {}
+    }
+    state.brokerAuthenticated = false;
+    state.brokerUser = null;
+    state.brokerProfile = null;
     localStorage.removeItem('cocoai_user_session');
+    if (window.electronAPI && window.electronAPI.getApiKeys) {
+      try { state.apiKeys = await window.electronAPI.getApiKeys(); } catch (_) {}
+    }
+    initDeepgram();
     updateDesktopAccountUI();
     showToast('Signed out of CocoAI', 'info');
   } else {

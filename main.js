@@ -25,12 +25,206 @@ try {
 // Without this, connections to AI APIs can stall on IPv6 routes that time out.
 require('dns').setDefaultResultOrder('ipv4first');
 
-const { app, BrowserWindow, globalShortcut, ipcMain, screen, desktopCapturer, shell } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, screen, desktopCapturer, shell, safeStorage } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const { fileURLToPath } = require('url');
+const brokerClient = require('./services/brokerClient');
 
 const ALLOWED_PERMISSIONS = new Set(['media', 'display-capture', 'audioCapture', 'clipboard-read', 'clipboard-sanitized-write']);
 const APP_INDEX_PATH = path.resolve(__dirname, 'index.html');
+const USE_TOKEN_BROKER = process.env.COCO_USE_TOKEN_BROKER !== '0';
+const ALLOW_LEGACY_SESSION = process.env.COCO_ALLOW_LEGACY_SESSION === '1';
+const BROKER_BASE_URL = (process.env.COCO_BROKER_URL || brokerClient.DEFAULT_BROKER_BASE_URL).trim();
+const SUPABASE_URL = (process.env.SUPABASE_URL || brokerClient.DEFAULT_SUPABASE_URL).trim();
+// Public Supabase publishable key only (never a privileged server secret).
+const SUPABASE_PUBLISHABLE_KEY = (
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
+  'sb_publishable_IQB_lVpfzIqUe92_jqz1yA_rSQYnwNi'
+).trim();
+
+const ALLOWED_BROKER_MODELS = new Set([
+  'openai/gpt-oss-120b',
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-20b',
+  'gemini-2.5-flash',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-3.1-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3-flash-preview',
+  'gpt-oss-120b',
+  'qwen-3.8-27b',
+  'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+]);
+
+let brokerSession = null; // In-memory decrypted session; persisted encrypted via safeStorage only.
+let brokerRefreshPromise = null;
+let activeAbortController = null;
+
+function getBrokerSessionFilePath() {
+  return path.join(app.getPath('userData'), 'broker-session.enc');
+}
+
+function parseJwtExpMs(token) {
+  if (typeof token !== 'string') return 0;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return 0;
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return typeof payload.exp === 'number' && Number.isFinite(payload.exp) ? payload.exp * 1000 : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function toRendererBrokerState(session) {
+  return {
+    enabled: USE_TOKEN_BROKER,
+    legacySessionAllowed: !USE_TOKEN_BROKER || ALLOW_LEGACY_SESSION,
+    authenticated: Boolean(session && session.access_token),
+    mode: session && session.access_token ? 'broker' : 'local',
+    user: session ? (session.user || null) : null,
+    profile: session ? (session.profile || null) : null,
+  };
+}
+
+function removeBrokerSessionFile() {
+  try {
+    const file = getBrokerSessionFilePath();
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+  } catch (_) {}
+}
+
+function saveBrokerSession(session) {
+  brokerSession = session || null;
+  if (!brokerSession) {
+    removeBrokerSessionFile();
+    return;
+  }
+  try {
+    if (safeStorage && safeStorage.isEncryptionAvailable()) {
+      const encrypted = safeStorage.encryptString(JSON.stringify(brokerSession));
+      fs.writeFileSync(getBrokerSessionFilePath(), encrypted);
+    } else {
+      // Never write plaintext tokens to disk; keep in memory only when OS keystore is unavailable.
+      removeBrokerSessionFile();
+    }
+  } catch (err) {
+    console.warn('[Broker] Could not persist encrypted session:', err.message);
+  }
+}
+
+function loadBrokerSession() {
+  try {
+    if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
+      brokerSession = null;
+      return;
+    }
+    const file = getBrokerSessionFilePath();
+    if (!fs.existsSync(file)) return;
+    const raw = fs.readFileSync(file);
+    const parsed = JSON.parse(safeStorage.decryptString(raw));
+    if (parsed && typeof parsed.access_token === 'string' && typeof parsed.refresh_token === 'string') {
+      brokerSession = {
+        access_token: parsed.access_token,
+        refresh_token: parsed.refresh_token,
+        expires_at_ms: typeof parsed.expires_at_ms === 'number' ? parsed.expires_at_ms : parseJwtExpMs(parsed.access_token),
+        user: parsed.user || null,
+        profile: parsed.profile || null,
+      };
+    } else {
+      removeBrokerSessionFile();
+    }
+  } catch (_) {
+    brokerSession = null;
+    removeBrokerSessionFile();
+  }
+}
+
+function clearBrokerSession() {
+  brokerSession = null;
+  brokerRefreshPromise = null;
+  removeBrokerSessionFile();
+}
+
+function notifyAuthState(payload) {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+    mainWindow.webContents.send('auth-session-synced', payload);
+  }
+}
+
+async function ensureFreshBrokerToken(forceRefresh = false) {
+  if (!brokerSession) return null;
+  const expiresAtMs = brokerSession.expires_at_ms || parseJwtExpMs(brokerSession.access_token);
+  if (!forceRefresh && expiresAtMs && expiresAtMs - Date.now() > 60000) {
+    return brokerSession.access_token;
+  }
+  if (!brokerRefreshPromise) {
+    const refreshTok = brokerSession.refresh_token;
+    brokerRefreshPromise = (async () => {
+      try {
+        const refreshed = await brokerClient.refreshSessionToken(refreshTok, {
+          supabaseUrl: SUPABASE_URL,
+          publishableKey: SUPABASE_PUBLISHABLE_KEY,
+        });
+        if (!brokerSession) return null;
+        const nextExpires = refreshed.expires_at
+          ? refreshed.expires_at * 1000
+          : (refreshed.expires_in ? Date.now() + refreshed.expires_in * 1000 : parseJwtExpMs(refreshed.access_token));
+        saveBrokerSession({
+          ...brokerSession,
+          access_token: refreshed.access_token,
+          refresh_token: refreshed.refresh_token,
+          expires_at_ms: nextExpires,
+          user: brokerSession.user || refreshed.user || null,
+        });
+        return brokerSession.access_token;
+      } catch (err) {
+        if (err && (err.status === 401 || err.status === 403)) {
+          clearBrokerSession();
+          notifyAuthState(toRendererBrokerState(null));
+        }
+        throw err;
+      } finally {
+        brokerRefreshPromise = null;
+      }
+    })();
+  }
+  return await brokerRefreshPromise;
+}
+
+async function exchangeAndPersistCode(code) {
+  const result = await brokerClient.exchangeAuthCode(code, { baseUrl: BROKER_BASE_URL });
+  saveBrokerSession({
+    access_token: result.access_token,
+    refresh_token: result.refresh_token,
+    expires_at_ms: parseJwtExpMs(result.access_token),
+    user: result.user || null,
+    profile: result.profile || null,
+  });
+  const statePayload = toRendererBrokerState(brokerSession);
+  notifyAuthState(statePayload);
+  return { ok: true, ...statePayload };
+}
+
+async function callBrokerWithAuthRetry(fn) {
+  let token = await ensureFreshBrokerToken(false);
+  if (!token) {
+    const err = new Error('Please sign in to use Coco AI cloud services.');
+    err.status = 401;
+    throw err;
+  }
+  try {
+    return await fn(token);
+  } catch (err) {
+    if (err && err.status === 401 && brokerSession) {
+      token = await ensureFreshBrokerToken(true);
+      if (token) return await fn(token);
+    }
+    throw err;
+  }
+}
 
 function isTrustedMainSender(event) {
   return Boolean(event && mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
@@ -112,16 +306,27 @@ function handleDeepLinkUrl(urlStr) {
   try {
     if (urlStr.startsWith('cocoai://')) {
       const parsedUrl = new URL(urlStr);
+      const code = parsedUrl.searchParams.get('code');
+      if (USE_TOKEN_BROKER && code) {
+        exchangeAndPersistCode(code).catch((err) => {
+          console.warn('[Broker] Deep-link code exchange failed:', err.message);
+          notifyAuthState({
+            enabled: USE_TOKEN_BROKER,
+            authenticated: false,
+            mode: 'broker-error',
+            error: err.message || 'Sign-in code expired or invalid.',
+          });
+        });
+        return;
+      }
       const sessionParam = parsedUrl.searchParams.get('session');
-      if (sessionParam) {
+      if (sessionParam && (!USE_TOKEN_BROKER || ALLOW_LEGACY_SESSION)) {
         const decoded = JSON.parse(decodeURIComponent(sessionParam));
-        if (mainWindow && mainWindow.webContents) {
-          mainWindow.webContents.send('auth-session-synced', decoded);
-        }
+        notifyAuthState(decoded);
       }
     }
   } catch (e) {
-    console.warn('Failed to parse deep link url:', e);
+    console.warn('Failed to parse deep link url:', e.message);
   }
 }
 
@@ -400,7 +605,7 @@ ipcMain.on('set-clickthrough', (event, enabled) => {
 ipcMain.handle('get-app-version', () => app.getVersion());
 
 ipcMain.handle('get-api-keys', (event) => {
-  if (!isTrustedMainSender(event)) {
+  if (!isTrustedMainSender(event) || (USE_TOKEN_BROKER && brokerSession)) {
     return { cerebras: '', deepgram: '', gemini: '', nvidia: '', groq: '' };
   }
   return {
@@ -410,6 +615,70 @@ ipcMain.handle('get-api-keys', (event) => {
     nvidia:   process.env.BUILD_NVIDIA_API_KEY || '',
     groq:     process.env.GROQ_API_KEY     || '',
   };
+});
+
+// ─── Token Broker IPCs (Phase B — never expose access_token / refresh_token) ──
+ipcMain.handle('broker-get-status', (event) => {
+  if (!isTrustedMainSender(event)) {
+    return { enabled: USE_TOKEN_BROKER, legacySessionAllowed: false, authenticated: false, mode: 'local', user: null, profile: null };
+  }
+  return toRendererBrokerState(brokerSession);
+});
+
+ipcMain.handle('broker-exchange-code', async (event, code) => {
+  if (!isTrustedMainSender(event)) return { ok: false, error: 'Unauthorized sender.' };
+  if (!USE_TOKEN_BROKER) return { ok: false, error: 'Token broker is disabled.' };
+  if (typeof code !== 'string' || !code.trim()) return { ok: false, error: 'Sign-in code is required.' };
+  try {
+    return await exchangeAndPersistCode(code.trim());
+  } catch (err) {
+    return { ok: false, error: err.message || 'Invalid or expired sign-in code.' };
+  }
+});
+
+ipcMain.handle('broker-refresh-profile', async (event) => {
+  if (!isTrustedMainSender(event)) return { ok: false, error: 'Unauthorized sender.' };
+  if (!USE_TOKEN_BROKER || !brokerSession) return { ok: false, ...toRendererBrokerState(null) };
+  try {
+    const me = await callBrokerWithAuthRetry((token) =>
+      brokerClient.fetchMe(token, { baseUrl: BROKER_BASE_URL }),
+    );
+    if (brokerSession) {
+      saveBrokerSession({
+        ...brokerSession,
+        user: me.user || brokerSession.user,
+        profile: me.profile || brokerSession.profile,
+      });
+    }
+    return { ok: true, ...toRendererBrokerState(brokerSession) };
+  } catch (err) {
+    return { ok: false, status: err.status || 500, error: err.message || 'Unable to refresh profile.' };
+  }
+});
+
+ipcMain.handle('broker-request-deepgram-token', async (event) => {
+  if (!isTrustedMainSender(event)) return { ok: false, error: 'Unauthorized sender.' };
+  if (!USE_TOKEN_BROKER || !brokerSession) return { ok: false, status: 401, error: 'Not signed in.' };
+  try {
+    const dg = await callBrokerWithAuthRetry((token) =>
+      brokerClient.requestDeepgramToken(token, { baseUrl: BROKER_BASE_URL }),
+    );
+    if (brokerSession && brokerSession.profile && Number.isFinite(dg.remaining_minutes)) {
+      saveBrokerSession({
+        ...brokerSession,
+        profile: { ...brokerSession.profile, audio_minutes_remaining: dg.remaining_minutes },
+      });
+    }
+    return { ok: true, ...dg };
+  } catch (err) {
+    return { ok: false, status: err.status || 500, error: err.message || 'Unable to start audio session.' };
+  }
+});
+
+ipcMain.handle('broker-sign-out', (event) => {
+  if (!isTrustedMainSender(event)) return { ok: false, error: 'Unauthorized sender.' };
+  clearBrokerSession();
+  return { ok: true, ...toRendererBrokerState(null) };
 });
 
 ipcMain.on('open-external', (event, url) => {
@@ -468,28 +737,128 @@ function abortActiveStream(sender) {
     try { activeStreamCleanup(); } catch (_) {}
     activeStreamCleanup = null;
   }
+  const prevId = activeRequestId;
+  let didAbort = false;
+  if (activeAbortController) {
+    try { activeAbortController.abort(); } catch (_) {}
+    activeAbortController = null;
+    didAbort = true;
+  }
   if (activeAIRequest) {
-    const prevId = activeRequestId;
     try { activeAIRequest.abort(); } catch (_) {}
     activeAIRequest = null;
-    activeRequestId = null;
-    if (prevId && sender && !sender.isDestroyed()) {
-      sender.send('ai-stream-aborted', { requestId: prevId });
-    }
-  } else {
-    activeRequestId = null;
+    didAbort = true;
+  }
+  activeRequestId = null;
+  if (didAbort && prevId && sender && !sender.isDestroyed()) {
+    sender.send('ai-stream-aborted', { requestId: prevId });
   }
 }
 
-ipcMain.on('ai-stream-request', (event, { question, model, context, requestId, keys }) => {
-  const cerebrasKey = (keys && keys.cerebras) || process.env.CEREBRAS_API_KEY;
-  const groqKey     = (keys && keys.groq)     || process.env.GROQ_API_KEY;
-  const geminiKey   = (keys && keys.gemini)   || process.env.GEMINI_API_KEY;
+ipcMain.on('ai-stream-request', (event, payload) => {
+  if (!isTrustedMainSender(event) || !payload || typeof payload !== 'object') return;
+  const { question, model, context, requestId, keys, mode, images } = payload;
 
   // Always abort any still-running prior AI request so Q1/Q2 streams and timers never collide
   abortActiveStream(event.sender);
   activeRequestId = requestId;
   const isStale = () => activeRequestId !== requestId;
+
+  // ── Token Broker Route (Phase B: text + vision via Edge Function) ──
+  if (USE_TOKEN_BROKER && brokerSession) {
+    const controller = new AbortController();
+    activeAbortController = controller;
+    const reqMode = mode === 'vision' ? 'vision' : 'text';
+    const systemPrompt = reqMode === 'text'
+      ? (groq && typeof groq.buildSystemPrompt === 'function'
+          ? groq.buildSystemPrompt(context || {})
+          : (cerebras && typeof cerebras.buildSystemPrompt === 'function'
+              ? cerebras.buildSystemPrompt(context || {})
+              : ''))
+      : '';
+    const brokerPayload = {
+      mode: reqMode,
+      prompt: String(question || '').trim().slice(0, 24000),
+    };
+    if (systemPrompt) brokerPayload.systemPrompt = systemPrompt.slice(0, 12000);
+    if (typeof model === 'string' && ALLOWED_BROKER_MODELS.has(model)) {
+      brokerPayload.model = model;
+    }
+    if (reqMode === 'vision') {
+      brokerPayload.images = Array.isArray(images) ? images.slice(0, 4) : [];
+    }
+
+    (async () => {
+      let fullText = '';
+      let emitted = 0;
+      const runStream = async (token) => brokerClient.streamBrokerAI({
+        accessToken: token,
+        payload: brokerPayload,
+        baseUrl: BROKER_BASE_URL,
+        signal: controller.signal,
+        timeoutMs: reqMode === 'vision' ? 45000 : 35000,
+        onChunk: (chunk) => {
+          if (isStale()) return;
+          emitted += chunk.length;
+          fullText += chunk;
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('ai-stream-chunk', { requestId, chunk, fullText });
+          }
+        },
+        onDone: () => {
+          if (isStale()) return;
+          activeAbortController = null;
+          activeRequestId = null;
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('ai-stream-done', { requestId, fullText });
+          }
+        },
+        onError: (err) => {
+          if (isStale()) return;
+          activeAbortController = null;
+          activeRequestId = null;
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('ai-stream-error', { requestId, error: err.message || 'AI stream failed.' });
+          }
+        },
+        onFallback: (info) => {
+          if (isStale() || event.sender.isDestroyed()) return;
+          event.sender.send('ai-stream-fallback', { requestId, ...(info || {}) });
+        },
+      });
+
+      try {
+        let token = await ensureFreshBrokerToken(false);
+        if (!token) throw new Error('Please sign in to use Coco AI cloud services.');
+        try {
+          await runStream(token);
+        } catch (err) {
+          if (err && err.status === 401 && emitted === 0 && brokerSession && !controller.signal.aborted) {
+            token = await ensureFreshBrokerToken(true);
+            if (token) {
+              await runStream(token);
+              return;
+            }
+          }
+          throw err;
+        }
+      } catch (err) {
+        if (isStale() || controller.signal.aborted) return;
+        activeAbortController = null;
+        activeRequestId = null;
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('ai-stream-error', { requestId, error: err.message || 'AI request failed.' });
+        }
+      } finally {
+        if (activeAbortController === controller) activeAbortController = null;
+      }
+    })();
+    return;
+  }
+
+  const cerebrasKey = (keys && keys.cerebras) || process.env.CEREBRAS_API_KEY;
+  const groqKey     = (keys && keys.groq)     || process.env.GROQ_API_KEY;
+  const geminiKey   = (keys && keys.gemini)   || process.env.GEMINI_API_KEY;
 
   // ── Tier 3: Gemini Text Streaming Fallback ────────────────────
   function tryGeminiFallback(reason) {
@@ -732,6 +1101,7 @@ function panicHide() {
 // ═══════════════════════════════════════════════════════════════════
 
 app.whenReady().then(() => {
+  loadBrokerSession();
   createWindow();
 
   // ─── Auto-Update: Check for updates silently ───────────────
