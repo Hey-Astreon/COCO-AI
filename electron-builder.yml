@@ -21,6 +21,9 @@ files:
   - "!dist"
   - "!.git"
   - "!.gitignore"
+  - "!.github"
+  - "!tests"
+  - "!eslint.config.cjs"
   - "!package-lock.json"
 win:
   target:

@@ -9,7 +9,8 @@
     "build": "electron-builder",
     "release": "electron-builder --publish always",
     "lint": "eslint .",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix",
+    "test": "node --test tests/*.test.cjs"
   },
   "keywords": [
     "ai",
@@ -21,8 +22,11 @@
   "author": "Roushan (Hey-Astreon) & Ayushi Raj (Ayushi507)",
   "license": "MIT",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "electron": "^31.0.0",
     "electron-builder": "^26.15.3",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "jimp": "^1.6.1",
     "png-to-ico": "^3.0.2"
   },
