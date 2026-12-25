@@ -21,6 +21,17 @@ type RazorpayConstructor = new (options: Record<string, unknown>) => RazorpayIns
 
 type SubscriptionTier = "free" | "standard" | "pro" | "developer";
 
+// Canonical 2A tier quotas (mirrors supabase migration & Edge Functions).
+const CANONICAL_TIER_LIMITS: Record<
+  SubscriptionTier,
+  { tokens: number; audioMinutes: number }
+> = {
+  free: { tokens: 50000, audioMinutes: 30.0 },
+  standard: { tokens: 150000, audioMinutes: 120.0 },
+  pro: { tokens: 500000, audioMinutes: 300.0 },
+  developer: { tokens: 1500000, audioMinutes: 2000.0 },
+};
+
 const loadRazorpayScript = () => {
   return new Promise<boolean>((resolve) => {
     if (window.Razorpay) {
@@ -175,6 +186,12 @@ export function Pricing() {
       return;
     }
 
+    const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID?.trim();
+    if (!razorpayKey) {
+      toast.error("Payments are temporarily unavailable. Please try again later.");
+      return;
+    }
+
     const price = plan === "standard" ? (isYearly ? 2388 : 299) : isYearly ? 3988 : 499;
     toast.loading("Opening checkout secure screen...", { id: "checkout" });
 
@@ -188,8 +205,11 @@ export function Pricing() {
       return;
     }
 
+    const tier = plan as SubscriptionTier;
+    const limits = CANONICAL_TIER_LIMITS[tier];
+
     const options = {
-      key: import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_TJRsQ4Cs8JqQhu",
+      key: razorpayKey,
       amount: price * 100, // in paise
       currency: "INR",
       name: "CocoAI",
@@ -198,12 +218,20 @@ export function Pricing() {
       handler: async function () {
         toast.loading("Verifying transaction status...", { id: "checkout" });
         try {
+          // Phase C cutover: once `razorpay-webhook` Edge Function is deployed and RLS locks
+          // `subscription_tier`/`tokens_*`/`audio_minutes_*` updates to `service_role`, replace
+          // this transitional client write with polling `refreshProfile()` after webhook receipt.
+          console.info(
+            "[Pricing] Phase C switch: replace client profile update with server-verified razorpay-webhook.",
+          );
           const { error: updateError } = await supabase
             .from("user_profiles")
             .update({
-              subscription_tier: plan as SubscriptionTier,
-              tokens_limit: plan === "pro" ? 500000 : 150000,
-              tokens_remaining: plan === "pro" ? 500000 : 150000,
+              subscription_tier: tier,
+              tokens_limit: limits.tokens,
+              tokens_remaining: limits.tokens,
+              audio_minutes_limit: limits.audioMinutes,
+              audio_minutes_remaining: limits.audioMinutes,
             })
             .eq("id", user.id);
 
@@ -215,11 +243,12 @@ export function Pricing() {
           } else {
             await refreshProfile();
             toast.success(
-              `Welcome to CocoAI ${plan.charAt(0).toUpperCase() + plan.slice(1)}! Subscription activated. 🚀`,
+              `Welcome to CocoAI ${plan.charAt(0).toUpperCase() + plan.slice(1)}! Subscription activated.`,
               { id: "checkout", duration: 5000 },
             );
           }
         } catch (e) {
+          console.error("[Pricing] Post-payment sync failed:", e);
           toast.error("An error occurred during sync. Please contact support.", { id: "checkout" });
         }
       },

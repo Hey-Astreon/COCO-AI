@@ -1,0 +1,46 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    - cron: '0 6 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase health endpoint
+        env:
+          HEALTH_URL: ${{ vars.SUPABASE_HEALTH_URL || 'https://csntdpytzqcwceikdfyz.supabase.co/functions/v1/health' }}
+        run: |
+          ts="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          body_file="$(mktemp)"
+          trap 'rm -f "$body_file"' EXIT
+          http_code="$(curl -sS --max-time 15 -o "$body_file" -w '%{http_code}' "$HEALTH_URL" || echo '000')"
+          echo "timestamp=$ts url=$HEALTH_URL http_code=$http_code"
+
+          {
+            echo "### Supabase Keep-Alive"
+            echo "- **Timestamp (UTC):** \`$ts\`"
+            echo "- **URL:** \`$HEALTH_URL\`"
+            echo "- **HTTP Status:** \`$http_code\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$http_code" = "200" ]; then
+            echo "Healthy (200)."
+            exit 0
+          elif [ "$http_code" = "404" ]; then
+            echo "::warning::Health Edge Function returned 404 (not deployed yet — Phase A deploy pending)."
+            echo "- **Note:** Function not deployed yet (404 warning only, no failure alert)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          else
+            echo "::error::Health ping failed with HTTP $http_code."
+            exit 1
+          fi

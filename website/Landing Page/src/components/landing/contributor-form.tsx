@@ -8,7 +8,6 @@ import {
   type ContributorApplicationInput,
 } from "@/lib/contributor-schema";
 import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/lib/auth-context";
 import { Reveal } from "./reveal";
 import { SectionTag } from "./section-tag";
 
@@ -19,7 +18,6 @@ const labelClass = "mb-2 block text-sm font-medium text-muted-foreground";
 
 export function ContributorForm() {
   const [submitted, setSubmitted] = useState(false);
-  const { user, refreshProfile } = useAuth();
 
   const {
     register,
@@ -49,30 +47,14 @@ export function ContributorForm() {
 
       if (dbError) throw dbError;
 
-      // If user is logged in, automatically upgrade them to Developer tier!
-      if (user) {
-        const { error: updateError } = await supabase
-          .from("user_profiles")
-          .update({ subscription_tier: "developer" })
-          .eq("id", user.id);
-
-        if (updateError) {
-          console.warn("[Contributor] Profile upgrade failed:", updateError.message);
-        } else {
-          await refreshProfile();
-          toast.success("Welcome aboard! You have been upgraded to the Developer Tier 👑");
-        }
-      }
-
       setSubmitted(true);
       reset();
-      toast.success("Application received! We'll be in touch soon.");
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not submit your application. Please try again.",
+      toast.success(
+        "Application submitted! Our team reviews requests and upgrades approved contributors.",
       );
+    } catch (error) {
+      console.error("[Contributor] Submission failed:", error);
+      toast.error("Could not submit your application. Please try again.");
     }
   }
 
@@ -113,7 +95,7 @@ export function ContributorForm() {
                   Submit another application
                 </button>
                 <p className="mt-4 text-xs text-muted-foreground">
-                  🎉 Contributing developers are upgraded to the Developer Tier 👑
+                  Our team reviews requests and upgrades approved contributors to the Developer Tier.
                 </p>
               </div>
             ) : (
