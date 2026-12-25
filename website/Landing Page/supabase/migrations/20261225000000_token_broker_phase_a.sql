@@ -408,33 +408,37 @@ create unique index if not exists idx_payment_history_razorpay_payment_id_unique
   on public.payment_history (razorpay_payment_id)
   where razorpay_payment_id is not null;
 
--- 11. Contributor applications: https?:// URL guard (NOT VALID preserves legacy rows) + authenticated INSERT
+-- 11. Contributor applications (only if table exists in this project):
+--     https?:// URL guard (NOT VALID preserves legacy rows) + authenticated INSERT
 do $$
 begin
-  if not exists (
-    select 1
-    from pg_constraint
-    where conname = 'contributor_applications_resume_url_http_check'
-  ) then
-    alter table public.contributor_applications
-      add constraint contributor_applications_resume_url_http_check
-      check (resume_url ~* '^https?://') not valid;
+  if to_regclass('public.contributor_applications') is not null then
+    if not exists (
+      select 1
+      from pg_constraint
+      where conname = 'contributor_applications_resume_url_http_check'
+    ) then
+      alter table public.contributor_applications
+        add constraint contributor_applications_resume_url_http_check
+        check (resume_url ~* '^https?://') not valid;
+    end if;
+
+    grant insert on table public.contributor_applications to authenticated;
+
+    drop policy if exists "Authenticated users can submit a valid contributor application"
+      on public.contributor_applications;
+
+    create policy "Authenticated users can submit a valid contributor application"
+      on public.contributor_applications
+      for insert
+      to authenticated
+      with check (
+        char_length(full_name) between 1 and 100
+        and char_length(email) between 3 and 255
+        and char_length(github_username) between 1 and 39
+        and char_length(resume_url) between 10 and 500
+        and resume_url ~* '^https?://'
+        and char_length(motivation) between 10 and 1000
+      );
   end if;
 end $$;
-
-grant insert on table public.contributor_applications to authenticated;
-
-drop policy if exists "Authenticated users can submit a valid contributor application"
-  on public.contributor_applications;
-create policy "Authenticated users can submit a valid contributor application"
-  on public.contributor_applications
-  for insert
-  to authenticated
-  with check (
-    char_length(full_name) between 1 and 100
-    and char_length(email) between 3 and 255
-    and char_length(github_username) between 1 and 39
-    and char_length(resume_url) between 10 and 500
-    and resume_url ~* '^https?://'
-    and char_length(motivation) between 10 and 1000
-  );
