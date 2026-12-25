@@ -80,6 +80,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   initDeepgram();
   initDragAndDrop();
   updateDesktopAccountUI();
+
+  // Drawer backdrop click handlers (kept out of inline HTML div onclick for a11y)
+  const drawerOverlay = $('drawerOverlay');
+  if (drawerOverlay) drawerOverlay.addEventListener('click', toggleSettings);
+  const profileOverlay = $('profileDrawerOverlay');
+  if (profileOverlay) profileOverlay.addEventListener('click', toggleProfileDrawer);
 });
 
 // ─── Electron Bridge ──────────────────────────────────────────
@@ -250,6 +256,7 @@ function initDeepgram() {
         els.micBtn.classList.add('active');
         state.micActive = true;
         if ($('waveformBar')) $('waveformBar').classList.add('listening');
+        if ($('waveformLabel')) $('waveformLabel').textContent = 'Capturing audio...';
         document.querySelectorAll('#waveformBar .wave-bar').forEach(b => b.style.animationPlayState = 'running');
         break;
       case 'paused':
@@ -257,6 +264,7 @@ function initDeepgram() {
         els.micBtn.classList.remove('active');
         state.micActive = false;
         if ($('waveformBar')) $('waveformBar').classList.remove('listening');
+        if ($('waveformLabel')) $('waveformLabel').textContent = 'Audio paused';
         document.querySelectorAll('#waveformBar .wave-bar').forEach(b => b.style.animationPlayState = 'paused');
         updateAudioLevelMeter(0);
         break;
@@ -265,6 +273,7 @@ function initDeepgram() {
         els.micBtn.classList.remove('active');
         state.micActive = false;
         if ($('waveformBar')) $('waveformBar').classList.remove('listening');
+        if ($('waveformLabel')) $('waveformLabel').textContent = 'Audio error — check mic or key';
         document.querySelectorAll('#waveformBar .wave-bar').forEach(b => b.style.animationPlayState = 'paused');
         updateAudioLevelMeter(0);
         break;
@@ -488,12 +497,16 @@ async function initModelSelector() {
             else if (modelId.includes('gemma'))  emoji = '💎';
             else if (modelId.includes('glm'))    emoji = '⚠️';
 
-            const div = document.createElement('div');
+            const div = document.createElement('button');
+            div.type = 'button';
+            div.setAttribute('role', 'option');
+            div.setAttribute('aria-selected', 'false');
 
             if (isDeprecated) {
               // Deprecated: show warning badge, disable selection
               div.className = 'custom-option deprecated';
               div.dataset.value = modelId;
+              div.setAttribute('aria-disabled', 'true');
               div.title = `⚠️ ${modelId} is deprecated and will be removed soon. Do not use.`;
               div.innerHTML = `<span style="text-decoration:line-through;opacity:0.45">${emoji} ${escHtml(modelId)}</span> <span class="deprecated-badge">⚠️ Deprecated</span>`;
               // Block selection entirely
@@ -1563,8 +1576,8 @@ function clearAnswers() {
         <img src="assets/coco_logo_nobg.png" class="welcome-icon-img" alt="Logo" />
       </div>
       <div class="welcome-text">
-        <strong>CocoAI is active & listening</strong>
-        <p>Cleared! Ask a question or wait for automatic detection.</p>
+        <strong>Ready — ask or capture to begin</strong>
+        <p>Cleared! Ask a question, press Ctrl+Shift+A, or click Mic to listen.</p>
       </div>
     </div>
   `;
@@ -1620,6 +1633,7 @@ function endSession() {
       state.micActive = false;
     }
     if ($('waveformBar')) $('waveformBar').classList.remove('listening');
+    if ($('waveformLabel')) $('waveformLabel').textContent = 'Audio idle — click Mic to listen';
     document.querySelectorAll('#waveformBar .wave-bar').forEach(b => b.style.animationPlayState = 'paused');
     updateAudioLevelMeter(0);
 
@@ -1664,7 +1678,7 @@ function addTranscriptEntry(role, text) {
         <span class="badge ${isInterviewer ? 'badge-interviewer' : 'badge-you'}">
           ${isInterviewer ? 'Interviewer' : 'You'}
         </span>
-        ${isInterviewer ? `<span class="badge badge-answer" onclick="generateForTranscript(this)">Answer</span>` : ''}
+        ${isInterviewer ? `<button type="button" class="badge badge-answer" onclick="generateForTranscript(this)">Answer</button>` : ''}
       </div>
       <div class="transcript-text">${escHtml(text)}</div>
       <div class="transcript-time">${timestamp}</div>
@@ -1715,8 +1729,16 @@ function toggleCustomSelect(wrapperId) {
   if (!wrapper) return;
   const isOpen = wrapper.classList.contains('open');
   // Close all open dropdowns first
-  document.querySelectorAll('.custom-select.open').forEach(el => el.classList.remove('open'));
-  if (!isOpen) wrapper.classList.add('open');
+  document.querySelectorAll('.custom-select.open').forEach(el => {
+    el.classList.remove('open');
+    const trig = el.querySelector('.custom-select-trigger');
+    if (trig) trig.setAttribute('aria-expanded', 'false');
+  });
+  if (!isOpen) {
+    wrapper.classList.add('open');
+    const trig = wrapper.querySelector('.custom-select-trigger');
+    if (trig) trig.setAttribute('aria-expanded', 'true');
+  }
 }
 
 function selectCustomOption(wrapperId, optionEl) {
@@ -1737,11 +1759,20 @@ function selectCustomOption(wrapperId, optionEl) {
   if (labelEl) labelEl.textContent = label;
 
   // Mark selected option
-  wrapper.querySelectorAll('.custom-option').forEach(el => el.classList.remove('selected'));
+  wrapper.querySelectorAll('.custom-option').forEach(el => {
+    el.classList.remove('selected');
+    el.setAttribute('aria-selected', 'false');
+  });
   optionEl.classList.add('selected');
+  optionEl.setAttribute('aria-selected', 'true');
 
-  // Close the dropdown
+  // Close the dropdown and return focus to trigger
   wrapper.classList.remove('open');
+  const trig = wrapper.querySelector('.custom-select-trigger');
+  if (trig) {
+    trig.setAttribute('aria-expanded', 'false');
+    trig.focus();
+  }
 }
 
 function syncCustomSelect(wrapperId, value) {
@@ -1753,8 +1784,12 @@ function syncCustomSelect(wrapperId, value) {
   if (option) {
     const labelEl = wrapper.querySelector('.custom-select-value');
     if (labelEl) labelEl.textContent = option.textContent;
-    options.forEach(el => el.classList.remove('selected'));
+    options.forEach(el => {
+      el.classList.remove('selected');
+      el.setAttribute('aria-selected', 'false');
+    });
     option.classList.add('selected');
+    option.setAttribute('aria-selected', 'true');
     const input = wrapper.querySelector('input[type="hidden"]');
     if (input) input.value = value;
   }
@@ -1763,7 +1798,35 @@ function syncCustomSelect(wrapperId, value) {
 // Close custom dropdowns when clicking outside
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.custom-select')) {
-    document.querySelectorAll('.custom-select.open').forEach(el => el.classList.remove('open'));
+    document.querySelectorAll('.custom-select.open').forEach(el => {
+      el.classList.remove('open');
+      const trig = el.querySelector('.custom-select-trigger');
+      if (trig) trig.setAttribute('aria-expanded', 'false');
+    });
+  }
+});
+
+// Keyboard navigation for custom stealth dropdowns
+document.addEventListener('keydown', (e) => {
+  const openWrapper = document.querySelector('.custom-select.open');
+  if (!openWrapper) return;
+  const options = Array.from(openWrapper.querySelectorAll('.custom-option:not(.deprecated)'));
+  if (e.key === 'Escape') {
+    openWrapper.classList.remove('open');
+    const trig = openWrapper.querySelector('.custom-select-trigger');
+    if (trig) {
+      trig.setAttribute('aria-expanded', 'false');
+      trig.focus();
+    }
+    return;
+  }
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && options.length > 0) {
+    e.preventDefault();
+    const idx = options.indexOf(document.activeElement);
+    const nextIdx = e.key === 'ArrowDown'
+      ? (idx + 1) % options.length
+      : (idx - 1 + options.length) % options.length;
+    options[nextIdx].focus();
   }
 });
 

@@ -134,6 +134,38 @@ test('cerebras.js & groq.js: export contracts and prompt length capping', () => 
   }
 });
 
+test('gemini.js & geminiText.js: API key sent via x-goog-api-key header, never URL query string', async () => {
+  for (const rel of ['services/gemini.js', 'services/geminiText.js']) {
+    const src = readText(rel);
+    assert.doesNotMatch(src, /[?&]key=/, `${rel} must not pass API key in URL query string`);
+    assert.match(src, /['"]x-goog-api-key['"]\s*:\s*apiKey/, `${rel} must pass x-goog-api-key header`);
+  }
+
+  let capturedUrl = '';
+  let capturedHeaders = null;
+  const mockFetch = async (url, init) => {
+    capturedUrl = String(url);
+    capturedHeaders = init && init.headers;
+    return {
+      ok: false,
+      status: 400,
+      async text() { return 'stop'; },
+    };
+  };
+  const win = {};
+  vm.runInNewContext(readText('services/gemini.js'), {
+    window: win,
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout,
+    clearTimeout,
+    AbortController,
+    fetch: mockFetch,
+  });
+  await assert.rejects(() => win.GeminiService.analyzeImage('AIzaTestKeyOnly', ['data:image/png;base64,AA=='], 'test'));
+  assert.doesNotMatch(capturedUrl, /[?&]key=/, 'fetch URL must not include key query param');
+  assert.equal(capturedHeaders['x-goog-api-key'], 'AIzaTestKeyOnly');
+});
+
 test('gemini.js & nvidia.js: watchdogs, model chains, and missing-key rejection', async () => {
   for (const [file, globalKey, expectedTimeout] of [
     ['services/gemini.js', 'GeminiService', 12000],

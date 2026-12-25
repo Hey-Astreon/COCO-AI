@@ -36,9 +36,9 @@
 
   /* Text */
   --text-primary: rgba(255, 255, 255, 0.96);
-  --text-secondary: rgba(255, 255, 255, 0.68);
-  --text-muted: rgba(255, 255, 255, 0.40);
-  --text-accent: #C77DFF;
+  --text-secondary: rgba(255, 255, 255, 0.82);
+  --text-muted: rgba(255, 255, 255, 0.68);
+  --text-accent: #D4A5FF;
 
   /* Borders */
   --border-subtle: rgba(255, 255, 255, 0.08);
@@ -964,12 +964,13 @@ body.tab-transcript .panel-answers { display: none; }
 .badge-answer {
   background: rgba(108,99,255,0.25);
   border: 1px solid rgba(108,99,255,0.45);
-  color: #A89FFF;
+  color: #C4BCFF;
   cursor: pointer;
   transition: all var(--t-fast);
   display: flex;
   align-items: center;
   gap: 3px;
+  font: inherit;
 }
 .badge-answer::before {
   content: '⚡';
@@ -1378,7 +1379,7 @@ body.tab-transcript .panel-answers { display: none; }
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--accent-primary);
+  color: var(--text-accent);
   border-bottom: 1px solid rgba(108,99,255,0.15);
   padding-bottom: 4px;
 }
@@ -1444,6 +1445,9 @@ body.tab-transcript .panel-answers { display: none; }
 }
 
 .custom-select-trigger {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1512,9 +1516,15 @@ body.tab-transcript .panel-answers { display: none; }
 }
 
 .custom-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
   padding: 9px 12px;
   font-size: 12px;
-  color: rgba(255,255,255,0.85);
+  color: rgba(255,255,255,0.88);
   cursor: pointer;
   transition: background var(--t-fast), color var(--t-fast);
   white-space: nowrap;
@@ -1529,7 +1539,7 @@ body.tab-transcript .panel-answers { display: none; }
 
 .custom-option.selected {
   background: rgba(139, 92, 246, 0.15);
-  color: var(--accent-primary);
+  color: var(--text-accent);
   font-weight: 500;
 }
 
@@ -2065,7 +2075,7 @@ body.ghost-mode .toolbar-center {
 }
 
 .tab-btn.active {
-  color: var(--accent-primary);
+  color: var(--text-accent);
   border-bottom-color: var(--accent-primary);
   background: rgba(108, 99, 255, 0.06);
 }
@@ -2321,5 +2331,64 @@ body.ghost-mode .panel-transcript {
   border-radius: 5px;
   padding: 3px 8px;
   white-space: nowrap;
+}
+
+/* ─── Accessibility: Keyboard Focus & Reduced Motion ─── */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent-secondary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ─── Compact Toolbar (Prevents right-edge clipping at <= 600px) ─── */
+@media (max-width: 600px) {
+  :root {
+    --toolbar-h: 74px;
+  }
+  .toolbar {
+    flex-wrap: wrap;
+    align-content: center;
+    padding: 4px 6px;
+    gap: 4px 6px;
+  }
+  .toolbar-left,
+  .toolbar-right {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .toolbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .toolbar-divider {
+    display: none;
+  }
+  .logo-pill {
+    padding: 2px 8px 2px 5px;
+    gap: 5px;
+  }
+  .logo-icon-img {
+    width: 20px;
+    height: 20px;
+  }
+  .compact-slider {
+    width: 44px;
+  }
+  .btn-icon-only {
+    width: 28px;
+    height: 26px;
+  }
 }
 

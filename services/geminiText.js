@@ -68,11 +68,12 @@ function streamCompletion(apiKey, question, options = {}) {
     const model = GEMINI_TEXT_MODELS[modelIdx];
     const req = https.request({
       hostname: 'generativelanguage.googleapis.com',
-      path: `/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
+      path: `/v1beta/models/${model}:streamGenerateContent?alt=sse`,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'text/event-stream',
+        'x-goog-api-key': apiKey,
       },
     }, (res) => {
       if (res.statusCode !== 200) {

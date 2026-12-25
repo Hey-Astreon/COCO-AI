@@ -32,16 +32,16 @@
       </div>
       <!-- Compact Opacity Slider -->
       <div class="control-group">
-        <span class="control-icon">☀</span>
-        <input type="range" min="35" max="100" value="85" class="slider compact-slider" id="opacitySlider" />
+        <span class="control-icon" aria-hidden="true">☀</span>
+        <input type="range" min="35" max="100" value="85" class="slider compact-slider" id="opacitySlider" aria-label="Overlay opacity" />
         <span class="control-value compact-value" id="opacityValue">85%</span>
       </div>
     </div>
 
     <div class="toolbar-right">
       <!-- Analyze Button (icon-only) -->
-      <button class="btn btn-icon-only btn-analyze" id="analyzeBtn" onclick="analyzeScreen()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <button type="button" class="btn btn-icon-only btn-analyze" id="analyzeBtn" onclick="analyzeScreen()" aria-label="Analyze screen" title="Analyze screen (Ctrl+Shift+A)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
           <rect x="2" y="3" width="20" height="14" rx="2"/>
           <path d="M8 21h8M12 17v4"/>
           <path d="M9 9l2 2 4-4"/>
@@ -49,8 +49,8 @@
       </button>
 
       <!-- Mic Toggle (icon-only) -->
-      <button class="btn btn-icon-only btn-mic" id="micBtn" onclick="toggleMic()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" id="micIcon">
+      <button type="button" class="btn btn-icon-only btn-mic" id="micBtn" onclick="toggleMic()" aria-label="Toggle microphone listening" title="Toggle microphone">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" id="micIcon" aria-hidden="true">
           <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
           <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
           <line x1="12" y1="19" x2="12" y2="23"/>
@@ -59,8 +59,8 @@
       </button>
 
       <!-- Export Session Button -->
-      <button class="btn btn-icon-only btn-export" id="exportBtn" onclick="exportSessionMarkdown()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <button type="button" class="btn btn-icon-only btn-export" id="exportBtn" onclick="exportSessionMarkdown()" aria-label="Export session markdown" title="Export session">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
           <polyline points="7 10 12 15 17 10"/>
           <line x1="12" y1="15" x2="12" y2="3"/>
@@ -68,49 +68,49 @@
       </button>
 
       <!-- End Session Button (icon-only) -->
-      <button class="btn btn-icon-only btn-end" onclick="endSession()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <button type="button" class="btn btn-icon-only btn-end" onclick="endSession()" aria-label="End session" title="End session">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
           <rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" opacity="0.4"/>
           <rect x="3" y="3" width="18" height="18" rx="2"/>
         </svg>
       </button>
 
       <!-- Stealth Mode Toggle -->
-      <button class="btn btn-icon-only btn-stealth" id="stealthBtn" onclick="cycleStealthMode()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" id="stealthIcon">
+      <button type="button" class="btn btn-icon-only btn-stealth" id="stealthBtn" onclick="cycleStealthMode()" aria-label="Cycle stealth mode" title="Cycle stealth mode (Ctrl+Shift+G)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" id="stealthIcon" aria-hidden="true">
           <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
           <circle cx="12" cy="12" r="3"/>
         </svg>
       </button>
 
       <!-- Profile Button -->
-      <button class="btn btn-icon-only btn-profile" id="profileBtn" onclick="toggleProfileDrawer()" title="User Profile & Subscription">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <button type="button" class="btn btn-icon-only btn-profile" id="profileBtn" onclick="toggleProfileDrawer()" aria-label="User Profile and Subscription" title="User Profile & Subscription">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
           <circle cx="12" cy="7" r="4"/>
         </svg>
       </button>
 
       <!-- Settings Button -->
-      <button class="btn btn-icon-only btn-settings" id="settingsBtn" onclick="toggleSettings()" title="Settings & Models">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <button type="button" class="btn btn-icon-only btn-settings" id="settingsBtn" onclick="toggleSettings()" aria-label="Settings and Models" title="Settings & Models">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
       </button>
 
-      <div class="toolbar-divider"></div>
+      <div class="toolbar-divider" aria-hidden="true"></div>
 
       <!-- Window Controls -->
       <div class="window-controls">
-        <button class="win-btn win-minimize" onclick="minimizeWindow()">
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <button type="button" class="win-btn win-minimize" onclick="minimizeWindow()" aria-label="Minimize window" title="Minimize">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
-        <button class="win-btn win-maximize" onclick="toggleMaximizeWindow()">
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+        <button type="button" class="win-btn win-maximize" onclick="toggleMaximizeWindow()" aria-label="Maximize or restore window" title="Maximize / Restore">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
         </button>
-        <button class="win-btn win-close" onclick="closeWindow()">
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <button type="button" class="win-btn win-close" onclick="closeWindow()" aria-label="Close window" title="Close">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
     </div>
@@ -201,11 +201,12 @@
             <img src="assets/coco_logo_nobg.png" class="welcome-icon-img" alt="Logo" />
           </div>
           <div class="welcome-text">
-            <strong>CocoAI is active & listening</strong>
-            <p>I'll detect interview questions automatically and generate answers. You can also type questions above.</p>
+            <strong>Ready — ask or capture to begin</strong>
+            <p>Type a question above, press Ctrl+Shift+A to analyze your screen, or click Mic to start listening.</p>
           </div>
           <div class="hotkey-chips">
             <span class="chip">Ctrl+Shift+H — Hide</span>
+            <span class="chip">Ctrl+Shift+P — Panic Hide</span>
             <span class="chip">Ctrl+Shift+A — Analyze Screen</span>
             <span class="chip">Ctrl+Shift+S — Add Page (Scroll)</span>
             <span class="chip">Ctrl+Shift+G — Cycle Stealth</span>
@@ -255,50 +256,16 @@
           <div class="wave-bar" style="--h:65%"></div>
           <div class="wave-bar" style="--h:50%"></div>
         </div>
-        <span class="waveform-label">Capturing audio...</span>
+        <span class="waveform-label" id="waveformLabel">Audio idle — click Mic to listen</span>
       </div>
 
       <!-- Transcript Feed -->
       <div class="transcript-feed" id="transcriptFeed">
-        <!-- Demo Entry -->
-        <div class="transcript-entry interviewer" data-time="00:00">
-          <div class="transcript-avatar interviewer-avatar">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          </div>
-          <div class="transcript-bubble">
-            <div class="transcript-badges">
-              <span class="badge badge-interviewer">Interviewer</span>
-              <span class="badge badge-answer" onclick="generateForTranscript(this)">Answer</span>
-            </div>
-            <div class="transcript-text">Hi, I'm Sarah. I'll be your interviewer today. Can you start by telling me about yourself?</div>
-            <div class="transcript-time">00:00</div>
-          </div>
-        </div>
-
-        <div class="transcript-entry user" data-time="00:23">
-          <div class="transcript-avatar user-avatar">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          </div>
-          <div class="transcript-bubble">
-            <div class="transcript-badges">
-              <span class="badge badge-you">You</span>
-            </div>
-            <div class="transcript-text">Sure! I'm a full-stack developer with 3 years of experience...</div>
-            <div class="transcript-time">00:23</div>
-          </div>
-        </div>
-
-        <div class="transcript-entry interviewer" data-time="01:05">
-          <div class="transcript-avatar interviewer-avatar">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          </div>
-          <div class="transcript-bubble">
-            <div class="transcript-badges">
-              <span class="badge badge-interviewer">Interviewer</span>
-              <span class="badge badge-answer" onclick="generateForTranscript(this)">Answer</span>
-            </div>
-            <div class="transcript-text">Great! Can you explain the difference between a list and a tuple in Python?</div>
-            <div class="transcript-time">01:05</div>
+        <div class="welcome-card">
+          <div class="welcome-icon" aria-hidden="true">🎙️</div>
+          <div class="welcome-text">
+            <strong>No transcript yet</strong>
+            <p>Click the microphone button or configure audio in Settings to start live transcription.</p>
           </div>
         </div>
       </div>
@@ -334,7 +301,7 @@
         <div class="account-card" id="accountCard">
           <div class="account-header">
             <div class="account-avatar-wrapper">
-              <img id="userAvatarImg" src="assets/coco_logo_nobg.png" class="account-avatar-img" style="display:none;" />
+              <img id="userAvatarImg" src="assets/coco_logo_nobg.png" class="account-avatar-img" style="display:none;" alt="User avatar" />
               <div id="userAvatarBadge" class="account-avatar-badge">👤</div>
             </div>
             <div class="account-info">
@@ -382,14 +349,14 @@
           <label>AI Model</label>
           <!-- Custom stealth dropdown — native <select> leaks through screen share as OS popup -->
           <div class="custom-select" id="modelSelectWrapper">
-            <div class="custom-select-trigger" onclick="toggleCustomSelect('modelSelectWrapper')">
+            <button type="button" class="custom-select-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="toggleCustomSelect('modelSelectWrapper')">
               <span class="custom-select-value" id="modelSelectLabel">⚡ GPT OSS 120B (Fastest)</span>
-              <svg class="custom-select-arrow" width="10" height="6" fill="none" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" stroke="rgba(255,255,255,0.6)" stroke-width="1.5" stroke-linecap="round"/></svg>
-            </div>
-            <div class="custom-select-dropdown" id="modelSelectDropdown">
-              <div class="custom-option" data-value="gpt-oss-120b" onclick="selectCustomOption('modelSelectWrapper', this)">⚡ GPT OSS 120B (Fastest)</div>
-              <div class="custom-option" data-value="qwen-3.8-27b" onclick="selectCustomOption('modelSelectWrapper', this)">🧠 Qwen 3.8 27B (Technical)</div>
-              <div class="custom-option" data-value="gpt-oss-20b" onclick="selectCustomOption('modelSelectWrapper', this)">🚀 GPT OSS 20B (Ultra Fast)</div>
+              <svg class="custom-select-arrow" width="10" height="6" fill="none" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" stroke="rgba(255,255,255,0.75)" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </button>
+            <div class="custom-select-dropdown" id="modelSelectDropdown" role="listbox" aria-label="AI Model">
+              <button type="button" class="custom-option" role="option" aria-selected="false" data-value="gpt-oss-120b" onclick="selectCustomOption('modelSelectWrapper', this)">⚡ GPT OSS 120B (Fastest)</button>
+              <button type="button" class="custom-option" role="option" aria-selected="false" data-value="qwen-3.8-27b" onclick="selectCustomOption('modelSelectWrapper', this)">🧠 Qwen 3.8 27B (Technical)</button>
+              <button type="button" class="custom-option" role="option" aria-selected="false" data-value="gpt-oss-20b" onclick="selectCustomOption('modelSelectWrapper', this)">🚀 GPT OSS 20B (Ultra Fast)</button>
             </div>
             <input type="hidden" id="modelSelect" value="gpt-oss-120b" />
           </div>
@@ -452,14 +419,14 @@
           <label>Audio Input Source</label>
           <!-- Custom stealth dropdown — native <select> leaks through screen share as OS popup -->
           <div class="custom-select" id="audioModeWrapper">
-            <div class="custom-select-trigger" onclick="toggleCustomSelect('audioModeWrapper')">
+            <button type="button" class="custom-select-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="toggleCustomSelect('audioModeWrapper')">
               <span class="custom-select-value" id="audioModeLabel">🎙️ Interviewer Only (System Audio Loopback)</span>
-              <svg class="custom-select-arrow" width="10" height="6" fill="none" viewBox="0 0 10 6"><path d="M1 1l4 4 4-4" stroke="rgba(255,255,255,0.6)" stroke-width="1.5" stroke-linecap="round"/></svg>
-            </div>
-            <div class="custom-select-dropdown" id="audioModeDropdown">
-              <div class="custom-option" data-value="interviewer" onclick="selectCustomOption('audioModeWrapper', this)">🎙️ Interviewer Only (System Audio Loopback)</div>
-              <div class="custom-option" data-value="both" onclick="selectCustomOption('audioModeWrapper', this)">👥 Both (Mic + System Loopback)</div>
-              <div class="custom-option" data-value="candidate" onclick="selectCustomOption('audioModeWrapper', this)">👤 Candidate Only (Microphone Only)</div>
+              <svg class="custom-select-arrow" width="10" height="6" fill="none" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" stroke="rgba(255,255,255,0.75)" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </button>
+            <div class="custom-select-dropdown" id="audioModeDropdown" role="listbox" aria-label="Audio Input Source">
+              <button type="button" class="custom-option" role="option" aria-selected="false" data-value="interviewer" onclick="selectCustomOption('audioModeWrapper', this)">🎙️ Interviewer Only (System Audio Loopback)</button>
+              <button type="button" class="custom-option" role="option" aria-selected="false" data-value="both" onclick="selectCustomOption('audioModeWrapper', this)">👥 Both (Mic + System Loopback)</button>
+              <button type="button" class="custom-option" role="option" aria-selected="false" data-value="candidate" onclick="selectCustomOption('audioModeWrapper', this)">👤 Candidate Only (Microphone Only)</button>
             </div>
             <input type="hidden" id="settingAudioMode" value="interviewer" />
           </div>
@@ -512,7 +479,7 @@
         <div style="text-align: center; padding: 16px 0 8px; font-size: 11px; color: var(--text-muted); opacity: 0.85; display: flex; flex-direction: column; align-items: center; gap: 6px;">
           <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #a29bfe; font-weight: 600; background: rgba(162, 155, 254, 0.1); padding: 4px 12px; border-radius: 12px; border: 1px solid rgba(162, 155, 254, 0.25); display: inline-flex; align-items: center; gap: 6px;">
             <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #2ed573;"></span>
-            <span id="appVersionBadge">CocoAI v1.0.47 (Windows)</span>
+            <span id="appVersionBadge">CocoAI v1.0.52 (Windows)</span>
           </div>
           <span>Built with 💜 by <strong>Hey-Astreon</strong> &amp; <strong>Ayushi507</strong></span>
         </div>
@@ -524,7 +491,7 @@
       <button class="btn btn-cancel" onclick="toggleSettings()">Cancel</button>
     </div>
   </div>
-  <div class="drawer-overlay" id="drawerOverlay" onclick="toggleSettings()"></div>
+  <div class="drawer-overlay" id="drawerOverlay" aria-hidden="true"></div>
 
   <!-- ═══════════════════════════════════════════════════════════ -->
   <!--  PROFILE DRAWER                                             -->
@@ -546,7 +513,7 @@
         <div class="account-card" id="userModalCard">
           <div class="account-header" style="align-items: center; gap: 12px;">
             <div class="account-avatar-wrapper">
-              <img id="userModalAvatarImg" src="assets/coco_logo_nobg.png" class="account-avatar-img" style="display:none;" />
+              <img id="userModalAvatarImg" src="assets/coco_logo_nobg.png" class="account-avatar-img" style="display:none;" alt="Account avatar" />
               <div id="userModalAvatarBadge" class="account-avatar-badge">👤</div>
             </div>
             <div class="account-info">
@@ -585,7 +552,7 @@
       <button class="btn btn-cancel" onclick="toggleProfileDrawer()">Close</button>
     </div>
   </div>
-  <div class="drawer-overlay" id="profileDrawerOverlay" onclick="toggleProfileDrawer()"></div>
+  <div class="drawer-overlay" id="profileDrawerOverlay" aria-hidden="true"></div>
 
   <div class="toast" id="toast"></div>
 

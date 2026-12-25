@@ -59,7 +59,7 @@ const GeminiService = {
 
       for (let attempt = 0; attempt < this.MAX_RETRIES; attempt++) {
         try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
 
           if (onStatus && (attempt > 0 || modelIdx > 0)) {
             const msg = attempt > 0
@@ -75,7 +75,10 @@ const GeminiService = {
           try {
             response = await fetch(url, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey
+              },
               body: requestBody,
               signal: controller.signal
             });
