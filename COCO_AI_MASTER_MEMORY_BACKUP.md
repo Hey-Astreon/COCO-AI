@@ -416,6 +416,14 @@ Future self, here is the exact state of the project and codebase right now:
    * Repository Visibility: **Public** (mandatory invariant for `electron-updater`).
    * Next Milestone after `v1.0.52`: Organize unified Antigravity parent hub (`x:\StudentSuite-Roushan` with `Stride`, `StudyPilot`, and `Coco AI` on Roushan's machine; `E:\StudentSuite-Ayushi` on Ayushi's machine).
 
+5. **Dec 25–26, 2026 Security, UX, CI & Token Broker Update (Commits `61a530a`–`8f260ef`):**
+   * **`61a530a` (Skills v3.0):** Upgraded `coco-ai-expert` skill mirror and gitignored `FOUNDERS_NOTES.md`; installed portable `pre-commit`/`pre-push` secret and audit hooks.
+   * **`b534022` (Electron P0 Hardening):** Enabled `sandbox: true`, CSP meta, `will-navigate` / `setWindowOpenHandler` / `setPermissionRequestHandler`, `openExternal` `https:/http:` check, `isTrustedMainSender` + clamped IPC args, `preload.js` disposer returns, `escHtml(modelId)`, and explicit `publish_release.ps1` staging (`setContentProtection(true)` ×5 retained).
+   * **`c17c9f0` (Tests, Lint & CI):** Added zero-dep `node --test` invariants suite, ESLint 10 flat config (`0` errors), `.github/workflows/ci.yml`, and `electron-builder.yml` ASAR exclusions (`!tests`, `!.github`, `!eslint.config.cjs`).
+   * **`6cc8048` (UX/A11y & Dep Hygiene):** Resolved all `73 → 0` `ui-qa.mjs --coco` defects (WCAG AA contrast, semantic dropdown/action buttons, `aria-label`/`alt`, `:focus-visible`, `prefers-reduced-motion`, `420x720` 2-row toolbar, honest empty state), moved Gemini keys to `x-goog-api-key` headers, and reduced advisories `47 → 11` (`0` critical).
+   * **`d3b8a56` / `4c2fbc5` (Token Broker Phase A — Live):** Applied `20261225000000_token_broker_phase_a.sql` on Supabase `csntdpytzqcwceikdfyz` (with `to_regclass` guard, private `developer_whitelist` + `desktop_auth_codes`, locked `user_profiles`/`upgrade_subscription`, atomic token/audio RPCs, `2A` limits, `3A` verified-email guard), deployed & smoke-tested all 6 Edge Functions (`health` `200`, `me`/`deepgram-token`/`ai-stream`/`session-exchange` `401`, `razorpay-webhook` `503`), and added 3-day `supabase-keepalive.yml`.
+   * **`8f260ef` (Token Broker Phase B — Dual-Mode):** Added `services/brokerClient.js`, DPAPI `safeStorage` (`userData/broker-session.enc`), Deepgram `['bearer', jwt]` subprotocol, `cocoai://auth?code=` single-use sync (`navbar.tsx`, `auth-context.tsx`), `23/23` `node:test` passing, and `COCO_USE_TOKEN_BROKER=0` rollback flag. **Phase C** (removing `runtime-keys.json`, `365d` yearly billing, server Razorpay orders, and rotating 5 keys) **deferred** for a later milestone.
+
 ---
 
 ## 💜 15. Team Note to Future Builders
