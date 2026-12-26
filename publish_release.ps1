@@ -1,4 +1,4 @@
-﻿# ═══════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════
 # Coco AI — 1-Click Global Auto-Release Publisher (PowerShell v3.0)
 # ═══════════════════════════════════════════════════════════════════
 $ErrorActionPreference = 'Stop'
@@ -11,7 +11,7 @@ Write-Host ""
 
 # 0. Load GH_TOKEN and client-safe AI keys from .env file (never expose GH_TOKEN in runtime-keys.json)
 $envFilePath = Join-Path $PSScriptRoot ".env"
-$clientKeyAllowlist = @("DEEPGRAM_API_KEY", "GEMINI_API_KEY", "BUILD_NVIDIA_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY")
+$clientKeyAllowlist = @("DEEPGRAM_API_KEY", "GEMINI_API_KEY", "NVIDIA_API_KEY", "BUILD_NVIDIA_API_KEY", "GROQ_API_KEY", "CEREBRAS_API_KEY")
 $runtimeKeysMap = @{}
 if (Test-Path $envFilePath) {
     Get-Content $envFilePath | ForEach-Object {
@@ -27,6 +27,9 @@ if (Test-Path $envFilePath) {
             }
         }
     }
+}
+if (-not $runtimeKeysMap.ContainsKey("NVIDIA_API_KEY") -and $runtimeKeysMap.ContainsKey("BUILD_NVIDIA_API_KEY")) {
+    $runtimeKeysMap["NVIDIA_API_KEY"] = $runtimeKeysMap["BUILD_NVIDIA_API_KEY"]
 }
 
 if (-not $env:GH_TOKEN) {

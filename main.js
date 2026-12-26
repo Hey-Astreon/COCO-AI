@@ -12,7 +12,7 @@ try {
   const runtimeKeysPath = require('path').join(__dirname, 'runtime-keys.json');
   if (fs.existsSync(runtimeKeysPath)) {
     const runtimeKeys = JSON.parse(fs.readFileSync(runtimeKeysPath, 'utf8').replace(/^\uFEFF/, ''));
-    ['DEEPGRAM_API_KEY', 'GEMINI_API_KEY', 'BUILD_NVIDIA_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY'].forEach((k) => {
+    ['DEEPGRAM_API_KEY', 'GEMINI_API_KEY', 'NVIDIA_API_KEY', 'BUILD_NVIDIA_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY'].forEach((k) => {
       if (!process.env[k] && typeof runtimeKeys[k] === 'string' && runtimeKeys[k].trim()) {
         process.env[k] = runtimeKeys[k].trim();
       }
@@ -612,7 +612,7 @@ ipcMain.handle('get-api-keys', (event) => {
     cerebras: process.env.CEREBRAS_API_KEY || '',
     deepgram: process.env.DEEPGRAM_API_KEY || '',
     gemini:   process.env.GEMINI_API_KEY   || '',
-    nvidia:   process.env.BUILD_NVIDIA_API_KEY || '',
+    nvidia:   process.env.NVIDIA_API_KEY || process.env.BUILD_NVIDIA_API_KEY || '',
     groq:     process.env.GROQ_API_KEY     || '',
   };
 });

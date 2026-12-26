@@ -34,7 +34,7 @@ const NvidiaService = {
    */
   async analyzeImage(apiKey, base64Images, prompt, onChunk, onStatus) {
     if (!apiKey) {
-      throw new Error('NVIDIA API key is missing. Add BUILD_NVIDIA_API_KEY in Settings.');
+      throw new Error('NVIDIA API key is missing. Set NVIDIA_API_KEY or sign in to Coco AI.');
     }
     if (!prompt) {
       prompt = 'Analyze the code, question, error, or diagram in this screenshot. Provide a clear step-by-step solution with complete corrected code blocks and time/space complexity analysis where applicable.';
