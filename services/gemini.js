@@ -5,13 +5,13 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 const GeminiService = {
-  // Model fallback chain — live-verified active 200 OK vision models
+  // Model fallback chain — live-verified active 200 OK vision models (fastest first)
   MODEL_CHAIN: [
-    'gemini-2.5-flash',              // Strongest multimodal accuracy (200 OK ~1.6s)
-    'gemini-3.1-flash-lite-preview', // Ultra-fast vision failover (200 OK ~1.3s)
-    'gemini-3.1-flash-lite',         // Verified vision failover (200 OK ~2.5s)
-    'gemini-flash-lite-latest',      // Latest lite alias (200 OK ~1.4s)
-    'gemini-3-flash-preview',        // Preview vision fallback (200 OK ~3.2s)
+    'gemini-2.5-flash',              // Strongest multimodal accuracy (200 OK ~1.17s)
+    'gemini-3-flash-preview',        // Fast vision failover (200 OK ~1.16s)
+    'gemini-flash-lite-latest',      // Latest lite alias (200 OK ~1.23s)
+    'gemini-3.1-flash-lite-preview', // Ultra-fast preview failover (200 OK ~1.60s)
+    'gemini-3.1-flash-lite',         // Last-resort vision fallback (slower ~9.8s)
   ],
 
   MAX_RETRIES: 1,
@@ -32,10 +32,14 @@ const GeminiService = {
     // Build parts: text prompt first, then all images
     const parts = [{ text: prompt }];
     for (const img of imageArray) {
-      const cleanBase64 = img.replace(/^data:image\/\w+;base64,/, '');
+      const mimeMatch = typeof img === 'string' && img.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,/i);
+      const mimeType = mimeMatch
+        ? (mimeMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : mimeMatch[1].toLowerCase())
+        : 'image/png';
+      const cleanBase64 = img.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '');
       parts.push({
         inlineData: {
-          mimeType: 'image/png',
+          mimeType,
           data: cleanBase64
         }
       });

@@ -688,7 +688,10 @@ ipcMain.on('open-external', (event, url) => {
   }
 });
 
-ipcMain.handle('capture-screen', async () => {
+ipcMain.handle('capture-screen', async (event) => {
+  if (!isTrustedMainSender(event)) {
+    throw new Error('Unauthorized sender for capture-screen');
+  }
   const primaryDisplay = screen.getPrimaryDisplay();
   const scale = primaryDisplay.scaleFactor || 1;
   const width = Math.round(primaryDisplay.bounds.width * scale);
@@ -706,10 +709,23 @@ ipcMain.handle('capture-screen', async () => {
     sources.find(s => String(s.display_id) === String(primaryDisplay.id)) ||
     sources[0];
 
-  return primarySource.thumbnail.toDataURL('image/png');
+  // Resize ultra-high-res captures (>1920px wide) and encode as JPEG-88 to avoid 413 (>8 MB) multi-capture limits
+  let thumb = primarySource.thumbnail;
+  const size = thumb.getSize();
+  if (size.width > 1920) {
+    thumb = thumb.resize({ width: 1920, quality: 'best' });
+  }
+  const jpegBuf = thumb.toJPEG(88);
+  if (jpegBuf && jpegBuf.length > 0) {
+    return `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
+  }
+  return thumb.toDataURL('image/png');
 });
 
-ipcMain.handle('get-system-audio-source-id', async () => {
+ipcMain.handle('get-system-audio-source-id', async (event) => {
+  if (!isTrustedMainSender(event)) {
+    throw new Error('Unauthorized sender for get-system-audio-source-id');
+  }
   const sources = await desktopCapturer.getSources({
     types: ['screen']
   });

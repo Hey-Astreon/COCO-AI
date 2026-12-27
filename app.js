@@ -1420,8 +1420,8 @@ async function analyzeScreen(freshMode = true) {
       state.screenshotBufferTimer = null;
     }
   } else {
-    // Ctrl+Shift+S: add mode — enforce screenshot cap
-    const MAX_SCREENSHOTS = 5;
+    // Ctrl+Shift+S: add mode — enforce screenshot cap (synced with main.js & ai-stream MAX_IMAGES=4)
+    const MAX_SCREENSHOTS = 4;
     if (state.screenshotBuffer.length >= MAX_SCREENSHOTS) {
       showToast(`⚠️ Max ${MAX_SCREENSHOTS} screenshots per problem reached`, 'warning');
       state.isAnalyzing = false;

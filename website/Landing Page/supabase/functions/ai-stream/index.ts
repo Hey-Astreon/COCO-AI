@@ -30,10 +30,10 @@ const CEREBRAS_MODELS = [
 
 const GEMINI_VISION_MODELS = [
   "gemini-2.5-flash",
+  "gemini-3-flash-preview",
+  "gemini-flash-lite-latest",
   "gemini-3.1-flash-lite-preview",
   "gemini-3.1-flash-lite",
-  "gemini-flash-lite-latest",
-  "gemini-3-flash-preview",
 ] as const;
 
 const NVIDIA_VISION_MODELS = [
@@ -140,6 +140,7 @@ async function consumeGeminiStream(
         const parts = parsed?.candidates?.[0]?.content?.parts;
         if (Array.isArray(parts)) {
           for (const part of parts) {
+            if (part?.thought) continue;
             if (typeof part?.text === "string" && part.text.length > 0) {
               emitted = true;
               onDelta(part.text);
@@ -398,12 +399,19 @@ Deno.serve(async (req) => {
               for (const m of GEMINI_VISION_MODELS) {
                 if (req.signal.aborted || succeeded) break;
                 try {
+                  const visionGenConfig: Record<string, unknown> = {
+                    temperature: 0.1,
+                    maxOutputTokens: 4096,
+                  };
+                  if (/^gemini-(2\.5|3)/.test(m)) {
+                    visionGenConfig.thinkingConfig = { thinkingBudget: 1024 };
+                  }
                   succeeded = await streamGeminiProvider(
                     m,
                     geminiKey,
                     {
                       contents: [{ parts }],
-                      generationConfig: { temperature: 0.1 },
+                      generationConfig: visionGenConfig,
                     },
                     req.signal,
                     15000,
